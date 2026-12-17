@@ -97,6 +97,7 @@ function buildItems({ directory, usage, approval, popups }) {
     { key: 'widgets', title: '대시보드 위젯', section: 'widgets', ...widgetItem(usage) },
     { key: 'usage', title: '사용량·첨부 정리', section: 'usage', ...cleanupItem(usage) },
     { key: 'webmail', title: '메일 계정 (E-mail)', section: 'webmail', state: '직원별 회사 메일 주소·비밀번호 등록(sk@adbles.com 계정만)', tone: OK },
+    { key: 'partners', title: '파트너 관리 (등급·수익·출금)', section: 'partners', state: '파트너 등급·커미션, 주문 진행, 수익·출금 처리(sk@adbles.com 계정만)', tone: OK },
     { key: 'boards', title: '게시판 구성·권한', to: '/admin/boards', ...boardItem(usage) },
   ];
 }

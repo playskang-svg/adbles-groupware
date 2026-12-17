@@ -2,8 +2,11 @@
 //   /api/gw/*      → 그룹웨어 API (api/index.js)
 //   /groupware/*   → 화면(SPA). 파일이 아닌 주소는 groupware/index.html(자산 주소 /groupware/)로 돌려준다.
 //   /              → /groupware/login
+//   partner.adbles.com/*, 그 밖의 주소 /partner/*  → 파트너 포털 (api/partner/portal.js)
 import { handleApi } from './api/index.js';
 import { runBoardAttachmentCleanup } from './api/lib/boardFiles.js';
+import { handlePartner, isPartnerHost } from './api/partner/portal.js';
+import { settle } from './api/partner/core.js';
 
 function withHeaders(response, pathname) {
   const res = new Response(response.body, response);
@@ -23,6 +26,8 @@ export default {
   async scheduled(_event, env, ctx) {
     // 파일 저장소(R2)가 아직 없으면 정리할 것도 없다.
     if (env.FILES) ctx.waitUntil(runBoardAttachmentCleanup(env, { calledBy: 'schedule' }));
+    // 파트너 수익 정리(주문 상태 확인 → 커미션 생성·취소 → 기간 지난 건 확정)
+    ctx.waitUntil(settle(env, { force: true }).catch((e) => console.error('partner settle', e?.message)));
   },
 
   async fetch(request, env, ctx) {
@@ -30,6 +35,7 @@ export default {
     const { pathname } = url;
 
     if (pathname.startsWith('/api/gw/')) return handleApi(request, env, ctx);
+    if (isPartnerHost(url.hostname) || pathname === '/partner' || pathname.startsWith('/partner/')) return handlePartner(request, env, ctx);
 
     if (pathname === '/' || pathname === '/groupware') {
       return Response.redirect(new URL('/groupware/login', url).toString(), 302);

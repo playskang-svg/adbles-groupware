@@ -8728,3 +8728,49 @@ body.groupware-root { --ax-indigo: #4f46e5; --ax-teal: #14b8a6; --ax-orange: #f9
 .ax-search-people button:hover { border-color: var(--gw-blue-600); }
 .ax-search-people span { display: grid; }
 .ax-search-people small { color: var(--gw-muted); font-size: 12px; }
+
+/* ===== 파트너 관리 (PartnerAdminPanel) ===== */
+.gw-pt .gw-table td { vertical-align: top; white-space: normal; }
+.gw-pt .gw-table td:first-child { white-space: nowrap; }
+.gw-pt-table { min-width: 980px; }
+.gw-pt-table select, .gw-pt-table input:not([type="checkbox"]), .gw-pt-settings input, .gw-pt-settings textarea, .gw-pt-new input, .gw-pt-new select {
+  min-height: 34px; padding: 5px 8px; border: 1px solid #cfdadc; border-radius: 8px; font: inherit; font-size: 13.5px; background: #fff; color: var(--gw-text); max-width: 100%;
+}
+.gw-pt-settings textarea { width: 100%; min-height: 72px; }
+.gw-pt-sub { display: block; color: var(--gw-muted); font-size: 12.5px; line-height: 1.45; margin-top: 2px; }
+.gw-pt-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: #e2f3f1; color: #1d6b72; font-size: 11.5px; font-weight: 700; vertical-align: 1px; }
+.gw-pt-num { width: 110px; }
+.gw-pt-rate { width: 76px; }
+.gw-pt-memo { width: 150px; }
+.gw-pt-wide { width: 100%; min-width: 220px; }
+body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.gw-pt-check { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; white-space: nowrap; margin-bottom: 4px; }
+.gw-pt-money { font-size: 13px; line-height: 1.6; white-space: nowrap; }
+.gw-pt-bank { margin-top: 4px; padding: 5px 8px; border-radius: 8px; background: #fff7e6; font-weight: 700; font-size: 13px; }
+.gw-pt-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.gw-pt-head-actions { display: flex; gap: 8px; align-items: center; }
+.gw-pt-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin: 6px 0 12px; }
+.gw-pt-stats > div { border: 1px solid var(--gw-border); border-radius: 12px; padding: 10px 12px; background: #fff; }
+.gw-pt-stats > div.is-attention { border-color: #f0b36b; background: #fff8ef; }
+.gw-pt-stats span { display: block; color: var(--gw-muted); font-size: 12.5px; font-weight: 700; }
+.gw-pt-stats b { display: block; font-size: 17px; margin-top: 2px; }
+.gw-pt-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-bottom: 1px solid var(--gw-border); padding-bottom: 8px; margin-bottom: 4px; }
+.gw-pt-tabs button { border: 1px solid var(--gw-border); background: #fff; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 13.5px; font-weight: 700; color: #4a5470; cursor: pointer; }
+.gw-pt-tabs button.is-active { background: #0f2c3a; border-color: #0f2c3a; color: #fff; }
+.gw-pt-tabs button i { font-style: normal; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: #e8772e; color: #fff; font-size: 11.5px; }
+.gw-pt-search { margin-left: auto; min-height: 34px; padding: 5px 10px; border: 1px solid #cfdadc; border-radius: 8px; font: inherit; font-size: 13.5px; width: 220px; max-width: 100%; }
+.gw-pt-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; margin: 10px 0; }
+.gw-pt-grid .gw-field input, .gw-pt-grid .gw-field select { width: 100%; }
+.gw-pt-new { border: 1px dashed #b9cfd2; border-radius: 12px; padding: 12px 14px; margin: 12px 0 4px; background: #f9fcfc; }
+.gw-pt-new > strong { margin-right: 8px; }
+.gw-pt-new > .gw-pt-sub { display: inline; }
+.gw-pt-settings { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin-top: 10px; }
+.gw-pt-settings h3 { margin: 4px 0 4px; font-size: 16px; }
+.gw-pt-settings .gw-table { margin: 8px 0 10px; }
+.gw-pt-settings .gw-field { margin-bottom: 10px; }
+.gw-pt tr.is-muted td { opacity: .55; }
+@media (max-width: 900px) {
+  .gw-pt-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gw-pt-grid, .gw-pt-settings { grid-template-columns: 1fr; }
+  .gw-pt-search { margin-left: 0; width: 100%; }
+}

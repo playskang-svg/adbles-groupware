@@ -13,7 +13,8 @@
   ],
   // R2(파일 저장소)는 psaksg 계정에서 아직 켜지지 않음(2026-12-17). 대시보드에서 R2 를 켠 뒤 아래 주석을 풀고 다시 배포.
   // "r2_buckets": [ { "binding": "FILES", "bucket_name": "adbles-groupware-files" } ],
-  "routes": [ { "pattern": "gw.adbles.com", "custom_domain": true } ],
+  // partner.adbles.com: 파트너 포털(api/partner/portal.js). 비밀값 PARTNER_HOOK_KEY(web.adbles.com 프록시와 같은 값).
+  "routes": [ { "pattern": "gw.adbles.com", "custom_domain": true }, { "pattern": "partner.adbles.com", "custom_domain": true } ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
