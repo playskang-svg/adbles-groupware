@@ -30,29 +30,29 @@ const GALLERY_TILES = 8;
 // 않고, 화면 크기가 어떻든 흐려지지 않는다. 앨범에 사진이 한 장이라도
 // 올라오면 이 자리는 그 사진들로 바뀐다.
 const SAMPLE_TILES_RAW = [
-  { key: 'box', label: '프로젝트 회의', from: '#2450f5', to: '#5b8bff', art: (
-    <><rect x="18" y="26" width="44" height="32" rx="3" /><path d="M18 36h44M40 26v32" /></>
+  { key: 'plan', label: '기획 회의', art: (
+    <><rect x="14" y="20" width="52" height="40" rx="4" /><path d="M14 30h52M24 40h20M24 48h28" /></>
   ) },
-  { key: 'truck', label: '외근·미팅', from: '#0f766e', to: '#2dd4bf', art: (
-    <><rect x="10" y="30" width="34" height="22" rx="3" /><path d="M44 38h11l7 8v6H44z" /><circle cx="24" cy="56" r="4" /><circle cx="54" cy="56" r="4" /></>
+  { key: 'wire', label: '와이어프레임', art: (
+    <><rect x="12" y="18" width="56" height="44" rx="3" /><rect x="18" y="26" width="20" height="14" /><path d="M44 28h18M44 34h14M18 48h44M18 54h30" /></>
   ) },
-  { key: 'warehouse', label: '사무실', from: '#b45309', to: '#fbbf24', art: (
-    <><path d="M12 34 40 20l28 14v26H12z" /><rect x="30" y="42" width="20" height="18" /></>
+  { key: 'code', label: '개발 작업', art: (
+    <><path d="m30 28-12 12 12 12M50 28l12 12-12 12M44 22l-8 36" /></>
   ) },
-  { key: 'pallet', label: '업무 자료', from: '#6b21a8', to: '#c084fc', art: (
-    <><rect x="16" y="24" width="20" height="18" rx="2" /><rect x="44" y="24" width="20" height="18" rx="2" /><path d="M12 50h56M20 50v8M60 50v8" /></>
+  { key: 'ads', label: '광고 성과', art: (
+    <><path d="M14 62h52" /><rect x="18" y="44" width="8" height="16" /><rect x="32" y="34" width="8" height="26" /><rect x="46" y="26" width="8" height="34" /><path d="m16 32 14-8 12 6 22-12" /></>
   ) },
-  { key: 'route', label: '캠페인 일정', from: '#be123c', to: '#fb7185', art: (
-    <><path d="M16 56c10-2 12-16 24-18s14 8 24 4" /><circle cx="16" cy="56" r="4" /><circle cx="64" cy="42" r="4" /></>
+  { key: 'flow', label: '자동화 흐름', art: (
+    <><rect x="10" y="30" width="16" height="16" rx="3" /><rect x="54" y="18" width="16" height="16" rx="3" /><rect x="54" y="46" width="16" height="16" rx="3" /><path d="M26 38h12v-12h16M38 38v16h16" /></>
   ) },
-  { key: 'scan', label: '작업 화면', from: '#155e75', to: '#38bdf8', art: (
-    <><path d="M16 26h-4v-4M64 26h4v-4M16 54h-4v4M64 54h4v4" /><path d="M24 32v16M32 32v16M40 32v16M50 32v16M58 32v16" /></>
+  { key: 'launch', label: '사이트 오픈', art: (
+    <><path d="M40 14c10 8 12 22 8 34H32c-4-12-2-26 8-34z" /><circle cx="40" cy="32" r="4" /><path d="m32 48-8 8 10-2M48 48l8 8-10-2M36 56l4 10 4-10" /></>
   ) },
-  { key: 'team', label: '팀 워크숍', from: '#1e3a8a', to: '#60a5fa', art: (
+  { key: 'team', label: '팀 워크숍', art: (
     <><circle cx="30" cy="32" r="7" /><circle cx="52" cy="34" r="6" /><path d="M16 56c2-9 8-13 14-13s12 4 14 13M46 56c1-7 5-10 10-10s9 3 10 10" /></>
   ) },
-  { key: 'award', label: '사내 행사', from: '#a16207', to: '#facc15', art: (
-    <><circle cx="40" cy="32" r="12" /><path d="m32 42-4 18 12-6 12 6-4-18" /></>
+  { key: 'client', label: '고객 미팅', art: (
+    <><path d="M12 44l12-12 10 6 8-6 12 4 14 10" /><path d="m24 52 10 6 8-6 10 6M34 38l10 8" /></>
   ) },
 ];
 

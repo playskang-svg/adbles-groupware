@@ -8656,3 +8656,54 @@ body.groupware-root .gw-brand-copy small { display: inline-flex; align-items: ce
 /* 애드블스 기본판: 소식/정보 칸을 뺐으므로 공지사항·최신 게시글 두 칸으로 나눈다. */
 @media (min-width: 761px) { .gw-panel--feeds { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
 
+
+/* ===== 애드블스 웹솔루션 톤 (2026-12-17) =====
+   배치는 그대로 두고 배경·소개 영역·강조 요소만 웹솔루션 회사 느낌으로 바꾼다. */
+body.groupware-root { --ax-indigo: #4f46e5; --ax-teal: #14b8a6; --ax-orange: #f97316; }
+
+.gw-auth-shell {
+  background:
+    radial-gradient(circle at 12% 18%, rgba(20, 184, 166, 0.16), transparent 26rem),
+    radial-gradient(circle at 88% 82%, rgba(79, 70, 229, 0.10), transparent 28rem),
+    radial-gradient(rgba(19, 35, 43, 0.07) 1px, transparent 1.2px) 0 0 / 22px 22px,
+    var(--gw-background);
+}
+.gw-auth-kicker { letter-spacing: 0.12em; font-size: 12px; padding: 6px 12px; border-radius: 999px;
+  background: rgba(20, 184, 166, 0.10); border: 1px solid rgba(20, 184, 166, 0.28); }
+.gw-auth-intro strong { font-size: clamp(36px, 4.2vw, 56px); margin-top: 18px; }
+.gw-auth-intro strong { background: linear-gradient(100deg, var(--gw-navy-950) 55%, var(--gw-blue-600)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.gw-auth-intro p { font-size: 16px; margin-top: 20px; }
+
+.ax-auth-services { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 24px 0 0; padding: 0; }
+.ax-auth-services li { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px 7px 7px; border-radius: 10px;
+  background: #fff; border: 1px solid var(--gw-border); color: var(--gw-navy-900); font-size: 13px; font-weight: 700;
+  box-shadow: 0 1px 2px rgba(19, 35, 43, 0.05); }
+.ax-auth-services b { font-size: 10px; letter-spacing: 0.08em; color: #fff; padding: 3px 6px; border-radius: 6px; background: var(--gw-blue-600); }
+.ax-auth-services li:nth-child(2) b { background: var(--ax-indigo); }
+.ax-auth-services li:nth-child(3) b { background: var(--ax-orange); }
+
+.ax-auth-window { margin-top: 28px; max-width: 420px; border-radius: 14px; overflow: hidden; background: #0f1f27;
+  box-shadow: 0 24px 48px -20px rgba(19, 35, 43, 0.45); border: 1px solid rgba(255, 255, 255, 0.06); }
+.ax-auth-window__bar { display: flex; align-items: center; gap: 6px; padding: 10px 12px; background: #15303b; }
+.ax-auth-window__bar i { width: 9px; height: 9px; border-radius: 50%; background: #f87171; }
+.ax-auth-window__bar i:nth-child(2) { background: #fbbf24; }
+.ax-auth-window__bar i:nth-child(3) { background: #34d399; }
+.ax-auth-window__bar span { margin-left: 10px; flex: 1; font: 600 11px/1 ui-monospace, Consolas, monospace; color: #8fb3bb;
+  background: rgba(255, 255, 255, 0.06); padding: 5px 10px; border-radius: 6px; }
+.ax-auth-window__body { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; padding: 16px; }
+.ax-auth-window__chart { display: flex; align-items: flex-end; gap: 6px; height: 92px; padding: 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); }
+.ax-auth-window__chart em { flex: 1; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, #2dd4bf, #0f766e); }
+.ax-auth-window__chart em:last-child { background: linear-gradient(180deg, #fb923c, #c2410c); }
+.ax-auth-window__code { display: grid; align-content: center; gap: 10px; }
+.ax-auth-window__code span { height: 8px; border-radius: 4px; background: rgba(143, 179, 187, 0.35); }
+.ax-auth-window__code span:nth-child(1) { width: 70%; background: rgba(129, 140, 248, 0.7); }
+.ax-auth-window__code span:nth-child(2) { width: 92%; }
+.ax-auth-window__code span:nth-child(3) { width: 56%; background: rgba(45, 212, 191, 0.6); }
+.ax-auth-window__code span:nth-child(4) { width: 80%; }
+
+.gw-auth-card { box-shadow: 0 30px 60px -30px rgba(19, 35, 43, 0.28), 0 0 0 1px rgba(20, 184, 166, 0.10); }
+
+/* 내부 화면: 상단 머리글 아래 브랜드 그라데이션 선, 패널 제목 막대 */
+.gw-topbar, .gw-app-header { position: relative; }
+.gw-topbar::after, .gw-app-header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px;
+  background: linear-gradient(90deg, var(--gw-blue-600), var(--ax-indigo) 60%, var(--ax-orange)); opacity: 0.85; }
