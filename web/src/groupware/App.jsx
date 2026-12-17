@@ -1,0 +1,82 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+
+import { AuthProvider } from './context/AuthContext.jsx';
+import { LazyBoundary, lazyRoute } from './lib/lazyRoute.jsx';
+import AppShell from './layouts/AppShell.jsx';
+import AuthLayout from './layouts/AuthLayout.jsx';
+import LoginPage from './pages/auth/LoginPage.jsx';
+import PendingPage from './pages/auth/PendingPage.jsx';
+import ResetPasswordPage from './pages/auth/ResetPasswordPage.jsx';
+import SignupPage from './pages/auth/SignupPage.jsx';
+import UpdatePasswordPage from './pages/auth/UpdatePasswordPage.jsx';
+import BoardPage from './pages/internal/BoardPage.jsx';
+import BoardsPage from './pages/internal/BoardsPage.jsx';
+import DashboardPage from './pages/internal/DashboardPage.jsx';
+import SearchPage from './pages/internal/SearchPage.jsx';
+import OrganizationPage from './pages/internal/OrganizationPage.jsx';
+import MyProfilePage from './pages/internal/MyProfilePage.jsx';
+import PostDetailPage from './pages/internal/PostDetailPage.jsx';
+import MembershipStatusPage from './pages/status/MembershipStatusPage.jsx';
+import AdminRoute from './routes/AdminRoute.jsx';
+import ProtectedRoute from './routes/ProtectedRoute.jsx';
+
+// 애드블스 그룹웨어 기본판: 로그인·가입, 대시보드, 게시판, 조직도, 프로필, 관리자.
+// 메일·쪽지·메신저·전자결재·일정 같은 모듈은 필요할 때 하나씩 붙인다.
+const PostWritePage = lazyRoute(() => import('./pages/internal/PostWritePage.jsx'));
+const AdminPage = lazyRoute(() => import('./pages/internal/AdminPage.jsx'));
+const BoardAdminPage = lazyRoute(() => import('./pages/internal/BoardAdminPage.jsx'));
+
+function EditorRoute() {
+  return <LazyBoundary message="게시글 편집기를 불러오고 있습니다."><PostWritePage /></LazyBoundary>;
+}
+
+function AdminRoutePage() {
+  return <LazyBoundary message="관리자 화면을 불러오고 있습니다."><AdminPage /></LazyBoundary>;
+}
+
+function BoardAdminRoutePage() {
+  return <LazyBoundary message="게시판 관리 화면을 불러오고 있습니다."><BoardAdminPage /></LazyBoundary>;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter basename="/groupware">
+        <Routes>
+          <Route path="/" element={<Navigate to="/login" replace />} />
+          <Route element={<AuthLayout />}>
+            <Route path="login" element={<LoginPage />} />
+            <Route path="signup" element={<SignupPage />} />
+            <Route path="pending" element={<PendingPage />} />
+            <Route path="rejected" element={<MembershipStatusPage status="rejected" />} />
+            <Route path="locked" element={<MembershipStatusPage status="locked" />} />
+            <Route path="resigned" element={<MembershipStatusPage status="resigned" />} />
+            <Route path="reset-password" element={<ResetPasswordPage />} />
+            <Route path="reset-password/update" element={<UpdatePasswordPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute />}>
+            <Route element={<AppShell />}>
+              <Route path="dashboard" element={<DashboardPage />} />
+              <Route path="profile" element={<MyProfilePage />} />
+              <Route path="mypage" element={<Navigate to="/profile" replace />} />
+              <Route path="organization" element={<OrganizationPage />} />
+              <Route path="boards" element={<BoardsPage />} />
+              <Route path="boards/:boardSlug" element={<BoardPage />} />
+              <Route path="boards/:boardSlug/posts/:postId" element={<PostDetailPage />} />
+              <Route path="boards/:boardSlug/posts/:postId/edit" element={<EditorRoute />} />
+              <Route path="boards/:boardSlug/write" element={<EditorRoute />} />
+              <Route path="search" element={<SearchPage />} />
+              <Route element={<AdminRoute />}>
+                <Route path="admin" element={<AdminRoutePage />} />
+                <Route path="admin/boards" element={<BoardAdminRoutePage />} />
+              </Route>
+            </Route>
+          </Route>
+
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

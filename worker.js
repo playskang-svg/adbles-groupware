@@ -1,0 +1,48 @@
+// 애드블스 그룹웨어 Worker.
+//   /api/gw/*      → 그룹웨어 API (api/index.js)
+//   /groupware/*   → 화면(SPA). 파일이 아닌 주소는 groupware/index.html(자산 주소 /groupware/)로 돌려준다.
+//   /              → /groupware/login
+import { handleApi } from './api/index.js';
+import { runBoardAttachmentCleanup } from './api/lib/boardFiles.js';
+
+function withHeaders(response, pathname) {
+  const res = new Response(response.body, response);
+  const h = res.headers;
+  h.set('X-Content-Type-Options', 'nosniff');
+  h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  h.set('X-Frame-Options', 'SAMEORIGIN');
+  h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // 사내 시스템이라 검색에 노출하지 않는다.
+  h.set('X-Robots-Tag', 'noindex, nofollow');
+  if (pathname.startsWith('/assets/')) h.set('Cache-Control', 'public, max-age=31536000, immutable');
+  return res;
+}
+
+export default {
+  // 매일 04:10(KST) 게시판 첨부 정리. wrangler.jsonc triggers.crons 와 짝이다.
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(runBoardAttachmentCleanup(env, { calledBy: 'schedule' }));
+  },
+
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const { pathname } = url;
+
+    if (pathname.startsWith('/api/gw/')) return handleApi(request, env, ctx);
+
+    if (pathname === '/' || pathname === '/groupware') {
+      return Response.redirect(new URL('/groupware/login', url).toString(), 302);
+    }
+
+    if (pathname.startsWith('/groupware/') && !pathname.split('/').at(-1).includes('.')) {
+      const page = await env.ASSETS.fetch(new Request(new URL('/groupware/', url), request));
+      return withHeaders(page, pathname);
+    }
+
+    if (pathname === '/robots.txt') {
+      return new Response('User-agent: *\nDisallow: /\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+
+    return withHeaders(await env.ASSETS.fetch(request), pathname);
+  },
+};

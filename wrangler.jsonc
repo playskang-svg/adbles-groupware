@@ -1,0 +1,22 @@
+{
+  // 애드블스 그룹웨어. Cloudflare psaksg 계정(adbles.com DNS 가 있는 계정).
+  // 배포 전에 할 일: D1 생성(wrangler d1 create adbles-groupware-db) 후 database_id 교체,
+  // R2 버킷 생성(wrangler r2 bucket create adbles-groupware-files), 도메인(routes) 확정.
+  "name": "adbles-groupware",
+  "main": "worker.js",
+  "compatibility_date": "2024-03-20",
+  "account_id": "f9e7f4b4cb05d4a2eabba48d801d6871",
+  "compatibility_flags": ["nodejs_compat"],
+  "triggers": { "crons": ["10 19 * * *"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "adbles-groupware-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "d1/migrations" }
+  ],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "adbles-groupware-files" }
+  ],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}
