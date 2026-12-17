@@ -544,3 +544,20 @@ body.groupware-root .gw-wm-fields-fold { bottom: -9px; }
 .gw-wm-chip-add:hover:not(:disabled), .gw-wm-chip-plus:hover { background: #dfe7fd !important; }
 .gw-wm-chip-add.is-added, .gw-wm-chip-add.is-exists, .gw-wm-chip-plus.is-added, .gw-wm-chip-plus.is-exists { opacity: 1; color: #1d7a3d; cursor: default; }
 .gw-wm-chip-add.is-error, .gw-wm-chip-plus.is-error { opacity: 1; color: #b42318; }
+
+/* 개인메일 ↔ 영업메일(공용) 전환 */
+.gw-wm-boxswitch{display:flex;gap:4px;padding:4px;margin:0 0 10px;border-radius:12px;background:#eef2f6}
+.gw-wm-boxswitch button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:8px 6px;border:0;border-radius:9px;background:transparent;color:#4b5563;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap}
+.gw-wm-boxswitch button:hover{background:#fff}
+.gw-wm-boxswitch button.is-on{background:#fff;color:#111827;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.gw-wm-boxswitch button.is-shared.is-on{background:#c2410c;color:#fff}
+.gw-wm-boxswitch .gw-wm-count{margin-left:2px}
+.gw-wm-boxnote{display:flex;flex-direction:column;margin:0 0 10px;padding:8px 10px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;font-weight:800;font-size:13px}
+.gw-wm-boxnote small{font-weight:600;color:#c2410c;font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+.gw-wm.is-shared-box .gw-wm-side{box-shadow:inset 3px 0 0 #ea580c}
+.gw-wm.is-side-collapsed .gw-wm-boxswitch{flex-direction:column}
+.gw-wm.is-side-collapsed .gw-wm-boxnote{display:none}
+.gw-wm-gate .gw-wm-boxswitch{max-width:280px;margin:0 auto 14px}
+.gw-wm-boxswitch{min-width:0;max-width:100%;box-sizing:border-box}
+.gw-wm-boxswitch button{min-width:0;padding:7px 4px;font-size:12.5px;gap:3px;overflow:hidden}
+.gw-wm-boxswitch .gw-wm-count{min-width:16px;padding:0 4px;font-size:10.5px}

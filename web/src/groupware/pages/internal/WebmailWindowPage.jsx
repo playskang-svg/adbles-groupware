@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { webmailService } from '../../services/webmailService.js';
+import { webmailService, setMailBox } from '../../services/webmailService.js';
 import { Compose, MailReader } from './WebmailPage.jsx';
 
 // 브라우저 새 창으로 연 메일(그룹웨어 상단·메뉴 없이 메일만). 읽기·답장·전달·삭제를 이 창에서 한다.
@@ -10,6 +10,7 @@ export default function WebmailWindowPage() {
   const [params] = useSearchParams();
   const folder = params.get('folder') || 'INBOX';
   const uid = Number(params.get('uid')) || null;
+  setMailBox(params.get('box') || '');
   const [status, setStatus] = useState(null);
   const [boxes, setBoxes] = useState(null);
   const [view, setView] = useState({ kind: 'read' });

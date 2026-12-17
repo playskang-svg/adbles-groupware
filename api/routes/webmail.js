@@ -48,9 +48,25 @@ function mailError(e) {
   fail(502, '메일 서버와 연결하지 못했습니다.', 'mail_server_error');
 }
 
+// 공용 메일함(영업메일 등): 화면이 X-Mail-Box 머리글(또는 ?box=)로 고른다. 지정된 직원만 연다.
+const T = (row) => (row?._shared ? 'webmail_shared' : 'webmail_accounts');
+const boxOf = (ctx) => String(ctx.request?.headers?.get('x-mail-box') || ctx.query.box || '').trim().slice(0, 40);
+async function sharedBoxesOf(env, userId) {
+  return all(env, `SELECT s.user_id AS id, s.label, s.email, s.status, s.unseen FROM webmail_shared s
+    JOIN webmail_shared_members m ON m.box_id=s.user_id WHERE m.user_id=? ORDER BY s.label`, userId).catch(() => []);
+}
+async function loadRow(ctx, user) {
+  const box = boxOf(ctx);
+  if (!box) return first(ctx.env, 'SELECT * FROM webmail_accounts WHERE user_id=?', user.id);
+  const member = await first(ctx.env, 'SELECT 1 AS ok FROM webmail_shared_members WHERE box_id=? AND user_id=?', box, user.id);
+  if (!member) fail(403, '이 메일함을 볼 권한이 없습니다.', 'webmail_shared_forbidden');
+  const row = await first(ctx.env, 'SELECT * FROM webmail_shared WHERE user_id=?', box);
+  return row ? { ...row, _shared: true } : null;
+}
+
 async function account(ctx) {
   const { user } = await requireMember(ctx);
-  const row = await first(ctx.env, 'SELECT * FROM webmail_accounts WHERE user_id=?', user.id);
+  const row = await loadRow(ctx, user);
   if (!row) fail(409, '아직 메일 계정이 등록되지 않았습니다. 관리자에게 문의하세요.', 'webmail_not_linked');
   if (row.status === 'relink') fail(409, '등록된 메일 비밀번호가 맞지 않습니다. 관리자에게 문의하세요.', 'webmail_relink');
   return { user, row };
@@ -61,14 +77,14 @@ async function withImap(env, row, fn) {
   try {
     const password = await openPassword(env, row.user_id, row.secret).catch(() => null);
     if (password == null) {
-      await run(env, "UPDATE webmail_accounts SET status='relink', updated_at=? WHERE user_id=?", nowIso(), row.user_id);
+      await run(env, `UPDATE ${T(row)} SET status='relink', updated_at=? WHERE user_id=?`, nowIso(), row.user_id);
       fail(409, '등록된 메일 정보를 다시 확인해야 합니다. 관리자에게 문의하세요.', 'webmail_relink');
     }
     client = await ImapClient.connect(host(env));
     try { await client.login(row.email, password); }
     catch (e) {
       if (e?.code === 'mail_auth_failed') {
-        await run(env, "UPDATE webmail_accounts SET status='relink', updated_at=? WHERE user_id=?", nowIso(), row.user_id);
+        await run(env, `UPDATE ${T(row)} SET status='relink', updated_at=? WHERE user_id=?`, nowIso(), row.user_id);
         fail(409, '등록된 메일 비밀번호가 맞지 않습니다. 관리자에게 문의하세요.', 'webmail_relink');
       }
       throw e;
@@ -155,7 +171,7 @@ const bin = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x80
 const toB64 = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 
 // ---- 연결 ----
-async function verifyAndStore(env, userId, email, password) {
+async function verifyAndStore(env, userId, email, password, { table = 'webmail_accounts', label = '' } = {}) {
   const client = await ImapClient.connect(host(env));
   let status;
   try {
@@ -164,6 +180,15 @@ async function verifyAndStore(env, userId, email, password) {
   } finally { await client.logout(); }
   const now = nowIso();
   const secret = await sealPassword(env, userId, password);
+  if (table === 'webmail_shared') {
+    await run(env,
+      `INSERT INTO webmail_shared (user_id,label,email,secret,status,last_uid,uid_validity,unseen,checked_at,created_at,updated_at)
+       VALUES (?,?,?,?,'ok',?,?,?,?,?,?)
+       ON CONFLICT(user_id) DO UPDATE SET label=excluded.label, email=excluded.email, secret=excluded.secret, status='ok',
+         uid_validity=excluded.uid_validity, unseen=excluded.unseen, checked_at=excluded.checked_at, updated_at=excluded.updated_at`,
+      userId, label, email, secret, Math.max(0, (status.uidnext || 1) - 1), status.uidvalidity || 0, status.unseen || 0, now, now, now);
+    return status;
+  }
   await run(env,
     `INSERT INTO webmail_accounts (user_id,email,secret,status,last_uid,uid_validity,unseen,checked_at,created_at,updated_at)
      VALUES (?,?,?,'ok',?,?,?,?,?,?)
@@ -187,12 +212,12 @@ async function checkNew(ctx, row, { force = false } = {}) {
     const top = Math.max(0, (st.uidnext || 1) - 1);
     const now = nowIso();
     if (row.uid_validity !== st.uidvalidity || row.last_uid === 0 || top <= row.last_uid) {
-      await run(env, 'UPDATE webmail_accounts SET last_uid=?, uid_validity=?, unseen=?, checked_at=? WHERE user_id=?',
+      await run(env, `UPDATE ${T(row)} SET last_uid=?, uid_validity=?, unseen=?, checked_at=? WHERE user_id=?`,
         row.uid_validity !== st.uidvalidity || row.last_uid === 0 ? top : row.last_uid, st.uidvalidity || 0, st.unseen || 0, now, row.user_id);
       return { unseen: st.unseen || 0, fresh: 0 };
     }
     // 다른 탭·기기가 먼저 처리했으면 알리지 않는다.
-    const claimed = await run(env, 'UPDATE webmail_accounts SET last_uid=?, unseen=?, checked_at=? WHERE user_id=? AND last_uid=?',
+    const claimed = await run(env, `UPDATE ${T(row)} SET last_uid=?, unseen=?, checked_at=? WHERE user_id=? AND last_uid=?`,
       top, st.unseen || 0, now, row.user_id, row.last_uid);
     if (!claimed?.meta?.changes) return { unseen: st.unseen || 0, fresh: 0 };
     if (!row.notify) return { unseen: st.unseen || 0, fresh: 0 };
@@ -221,8 +246,11 @@ export function register(router) {
 
   router.add('GET', `${P}/status`, async (ctx) => {
     const { user } = await requireMember(ctx);
-    const row = await first(ctx.env, 'SELECT email,status,signature,notify,unseen FROM webmail_accounts WHERE user_id=?', user.id);
+    const shared = await sharedBoxesOf(ctx.env, user.id);
+    const box = boxOf(ctx);
+    const row = await loadRow(ctx, user);
     return {
+      box: row?._shared ? box : '', label: row?._shared ? row.label : '', shared,
       linked: !!row && row.status === 'ok', relink: row?.status === 'relink', email: row?.email || '',
       can_manage: isMailManager(ctx.env, user), signature: row?.signature || '', notify: row ? !!row.notify : true, unseen: row?.unseen || 0,
     };
@@ -254,6 +282,29 @@ export function register(router) {
     return { linked: true, email };
   });
 
+  // 관리자: 공용 메일함(영업메일 등) 등록·볼 사람 지정. members 는 로그인 메일(sk@adbles.com 등) 목록.
+  router.add('POST', `${P}/admin/shared-link`, async (ctx) => {
+    const { user: admin } = await requireMailManager(ctx);
+    const body = await ctx.body();
+    const boxId = String(body.box_id || '').trim().toLowerCase();
+    if (!/^[a-z0-9_-]{2,30}$/.test(boxId)) fail(400, '메일함 ID는 영문 소문자·숫자 2~30자입니다.', 'webmail_bad_box');
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password ?? '');
+    const label = String(body.label || '').trim().slice(0, 40);
+    if (!isCompanyMail(email)) fail(400, `회사 메일(@${DOMAIN}) 주소만 등록할 수 있습니다.`, 'webmail_domain');
+    if (!password || password.length > 200) fail(400, '메일 비밀번호를 입력하세요.', 'webmail_password_required');
+    try { await verifyAndStore(ctx.env, boxId, email, password, { table: 'webmail_shared', label }); } catch (e) { mailError(e); }
+    if (Array.isArray(body.members)) {
+      const emails = body.members.map((m) => String(m || '').trim().toLowerCase()).filter(Boolean).slice(0, 50);
+      await run(ctx.env, 'DELETE FROM webmail_shared_members WHERE box_id=?', boxId);
+      for (const m of emails) {
+        await run(ctx.env, 'INSERT OR IGNORE INTO webmail_shared_members (box_id,user_id) SELECT ?, id FROM users WHERE lower(email)=?', boxId, m.includes('@') ? m : `${m}@${DOMAIN}`);
+      }
+    }
+    await audit(ctx.env, admin.id, 'webmail.shared_linked', 'webmail_shared', boxId, null, { email, label });
+    return { linked: true, box_id: boxId, email, members: await all(ctx.env, 'SELECT u.email FROM webmail_shared_members m JOIN users u ON u.id=m.user_id WHERE m.box_id=?', boxId) };
+  });
+
   router.add('POST', `${P}/admin/unlink`, async (ctx) => {
     const { user: admin } = await requireMailManager(ctx);
     const body = await ctx.body();
@@ -268,13 +319,13 @@ export function register(router) {
     const body = await ctx.body();
     const signature = body.signature === undefined ? row.signature : String(body.signature || '').slice(0, 20000);
     const notifyOn = body.notify === undefined ? row.notify : (body.notify ? 1 : 0);
-    await run(ctx.env, 'UPDATE webmail_accounts SET signature=?, notify=?, updated_at=? WHERE user_id=?', cleanHtml(signature, {}).html, notifyOn, nowIso(), user.id);
+    await run(ctx.env, `UPDATE ${T(row)} SET signature=?, notify=?, updated_at=? WHERE user_id=?`, cleanHtml(signature, {}).html, notifyOn, nowIso(), row.user_id);
     return { ok: true };
   });
 
   router.add('POST', `${P}/check`, async (ctx) => {
     const { user } = await requireMember(ctx);
-    const row = await first(ctx.env, 'SELECT * FROM webmail_accounts WHERE user_id=?', user.id);
+    const row = await loadRow(ctx, user);
     if (!row || row.status !== 'ok') return { linked: false, unseen: 0, fresh: 0 };
     const body = await ctx.body();
     try { return { linked: true, ...(await checkNew(ctx, row, { force: !!body.force })) }; }
@@ -297,7 +348,7 @@ export function register(router) {
       out.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name, 'ko'));
       const quota = await client.quota().catch(() => null);
       const inbox = out.find((f) => f.role === 'inbox');
-      if (inbox) await run(ctx.env, 'UPDATE webmail_accounts SET unseen=? WHERE user_id=?', inbox.unseen, row.user_id);
+      if (inbox) await run(ctx.env, `UPDATE ${T(row)} SET unseen=? WHERE user_id=?`, inbox.unseen, row.user_id);
       return { folders: out, roles, quota };
     });
   });
@@ -617,7 +668,7 @@ export function register(router) {
       attachments.push({ name: f.name || 'file', type: f.type || 'application/octet-stream', bytes: new Uint8Array(await f.arrayBuffer()) });
     }
     const profile = await first(ctx.env, 'SELECT name FROM profiles WHERE id=?', user.id);
-    const from = { name: profile?.name || '', address: row.email };
+    const from = { name: row._shared ? (row.label || profile?.name || '') : (profile?.name || ''), address: row.email };
 
     const result = await withImap(ctx.env, row, async (client, password) => {
       const { roles } = await folderMap(client);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAuth } from '../../context/AuthContext.jsx';
-import { WEBMAIL_MAX_ATTACH, WEBMAIL_UNREAD_EVENT, getWebmailUnread, webmailService } from '../../services/webmailService.js';
+import { WEBMAIL_MAX_ATTACH, WEBMAIL_UNREAD_EVENT, getWebmailUnread, webmailService, getMailBox, setMailBox } from '../../services/webmailService.js';
 import MailEditor, { toEmailHtml } from '../../components/webmail/MailEditor.jsx';
 import MailFrame from '../../components/webmail/MailFrame.jsx';
 import RecipientInput, { isEmail, parseAddresses } from '../../components/webmail/RecipientInput.jsx';
@@ -738,7 +738,7 @@ export function Compose({ mode, srcFolder, srcUid, presetTo, status, roles, onDo
 // ---------------------------------------------------------------- 화면
 // ---------------------------------------------------------------- 팝업 메일창(읽기·답장·전달을 창 안에서)
 export const openMailWindow = (folder, uid) => {
-  const url = `/groupware/webmail-window?folder=${encodeURIComponent(folder)}&uid=${uid}`;
+  const url = `/groupware/webmail-window?folder=${encodeURIComponent(folder)}&uid=${uid}${getMailBox() ? `&box=${encodeURIComponent(getMailBox())}` : ''}`;
   window.open(url, `mail-${folder}-${uid}`, 'width=1040,height=860,resizable=yes,scrollbars=yes');
 };
 
@@ -818,19 +818,25 @@ export default function WebmailPage() {
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   };
 
+  // 개인메일 ↔ 영업메일(공용) 전환: 주소의 ?box= 로 정한다.
+  const mbox = params.get('box') || '';
+  setMailBox(mbox);
+  const withBox = (p) => { if (mbox) p.set('box', mbox); return p; };
+  const switchBox = (next) => { if (next === mbox) return; setMailBox(next); setBoxes(null); setStatus(null); setPopup(null); setParams(new URLSearchParams(next ? { box: next } : {})); };
+
   const folder = params.get('folder') || 'INBOX';
   const uid = Number(params.get('uid')) || null;
   const compose = params.get('compose');
   const view = params.get('view');
   const composeTo = (list) => go({ compose: 'new', src: null, view: null, to: list.map((a) => (a.name ? `${a.name.replace(/[<>;,]/g, ' ')} <${a.address}>` : a.address)).join('; ') });
 
-  const loadStatus = useCallback(() => webmailService.status().then(setStatus).catch((problem) => setError(problem?.message || '메일 상태를 확인하지 못했습니다.')), []);
+  const loadStatus = useCallback(() => webmailService.status().then(setStatus).catch((problem) => setError(problem?.message || '메일 상태를 확인하지 못했습니다.')), [mbox]); // eslint-disable-line react-hooks/exhaustive-deps
   const loadFolders = useCallback(() => webmailService.folders().then(setBoxes).catch((problem) => {
     if (problem?.code === 'webmail_relink' || problem?.code === 'webmail_not_linked') loadStatus();
     else setError(problem?.message || '메일함을 불러오지 못했습니다.');
   }), [loadStatus]);
   useEffect(() => { loadStatus(); }, [loadStatus]);
-  useEffect(() => { if (status?.linked) loadFolders(); }, [status?.linked, loadFolders]);
+  useEffect(() => { if (status?.linked) loadFolders(); }, [status?.linked, status?.box, loadFolders]);
   useEffect(() => {
     const onUnread = () => { if (status?.linked) loadFolders(); };
     window.addEventListener(WEBMAIL_UNREAD_EVENT, onUnread);
@@ -847,7 +853,7 @@ export default function WebmailPage() {
     Object.entries(patch).forEach(([k, v]) => (v === null || v === undefined || v === '' ? next.delete(k) : next.set(k, String(v))));
     setParams(next, { replace });
   };
-  const openFolder = (path) => setParams(new URLSearchParams({ folder: path }));
+  const openFolder = (path) => setParams(withBox(new URLSearchParams({ folder: path })));
   const startCompose = (mode, src) => go({ compose: mode, src: src || null, to: null });
   const closeCompose = (message) => {
     go({ compose: null, src: null, to: null });
@@ -866,19 +872,33 @@ export default function WebmailPage() {
     try { await webmailService.deleteFolder(f.path); if (folder === f.path) openFolder('INBOX'); loadFolders(); } catch (problem) { setToast(problem?.message || '지우지 못했습니다.'); }
   };
 
+  const shared = status?.shared || [];
+  const boxSwitch = shared.length > 0 && (
+    <div className="gw-wm-boxswitch" role="tablist" aria-label="메일함 전환">
+      <button type="button" role="tab" aria-selected={!mbox} className={!mbox ? 'is-on' : ''} onClick={() => switchBox('')} title="내 개인메일">👤<span className="gw-wm-side-label"> 개인메일</span></button>
+      {shared.map((b) => (
+        <button key={b.id} type="button" role="tab" aria-selected={mbox === b.id} className={`is-shared${mbox === b.id ? ' is-on' : ''}`} onClick={() => switchBox(b.id)} title={`${b.label || b.id} (${b.email})`}>
+          💼<span className="gw-wm-side-label"> {b.label || '공용메일'}</span>{b.unseen > 0 && <span className="gw-wm-count">{b.unseen > 99 ? '99+' : b.unseen}</span>}
+        </button>
+      ))}
+    </div>
+  );
+
   if (error && !status) return <div className="gw-wm-gate"><p className="gw-wm-error">{error}</p></div>;
   if (!status) return <div className="gw-wm-gate"><p className="gw-wm-empty">메일을 여는 중…</p></div>;
-  if (!status.linked) return <LinkGate status={status} />;
+  if (!status.linked) return mbox ? <div className="gw-wm-gate">{boxSwitch}<p>영업메일이 아직 연결되지 않았습니다. 메일 관리자에게 문의하세요.</p></div> : <LinkGate status={status} />;
 
   const quota = boxes?.quota;
   const quotaPct = quota?.limitKb ? Math.min(100, (quota.usedKb / quota.limitKb) * 100) : 0;
   const mode = compose || view === 'contacts' ? 'compose' : uid ? 'read' : 'list';
 
   return (
-    <div ref={wmRef} className={`gw-wm is-${mode}${collapsed ? ' is-side-collapsed' : ''}`} style={{ '--wm-list': `${listW}px`, ...(collapsed ? {} : { '--wm-side': `${sideW}px` }) }}>
+    <div ref={wmRef} className={`gw-wm is-${mode}${collapsed ? ' is-side-collapsed' : ''}${mbox ? ' is-shared-box' : ''}`} style={{ '--wm-list': `${listW}px`, ...(collapsed ? {} : { '--wm-side': `${sideW}px` }) }}>
       {!collapsed && <div className="gw-wm-side-split" role="separator" aria-orientation="vertical" aria-label="메일함 폭 조절" title="끌어서 폭 조절 (두 번 누르면 처음대로)" onPointerDown={startSideResize} onDoubleClick={() => { setSideW(224); try { localStorage.removeItem('gw.webmail.sideW'); } catch { /* 무시 */ } }} />}
       <button type="button" className="gw-wm-collapse" onClick={toggleSide} title={collapsed ? '메일함 펼치기' : '메일함 접기'} aria-label={collapsed ? '메일함 펼치기' : '메일함 접기'} aria-expanded={!collapsed}>{collapsed ? '›' : '‹'}</button>
       <aside className="gw-wm-side" aria-label="메일함">
+        {boxSwitch}
+        {mbox && <p className="gw-wm-boxnote" title={status.email}>💼 {status.label || '공용메일'}<small>{status.email}</small></p>}
         <button type="button" className="gw-primary-button gw-wm-write" onClick={() => startCompose('new')} title="메일 쓰기" aria-label="메일 쓰기">✏️<span className="gw-wm-side-label"> 메일 쓰기</span></button>
         <div className="gw-wm-side-row">
           <button type="button" className="gw-secondary-button gw-wm-write-me" onClick={() => go({ compose: 'new', src: null, to: status.email })}>📝 내게 쓰기</button>
@@ -886,7 +906,7 @@ export default function WebmailPage() {
         </div>
         <nav className="gw-wm-folders">
           <div className={`gw-wm-folder gw-wm-folder--book${view === 'contacts' && !compose ? ' is-active' : ''}`}>
-            <button type="button" onClick={() => setParams(new URLSearchParams({ view: 'contacts' }))} title="주소록">
+            <button type="button" onClick={() => setParams(withBox(new URLSearchParams({ view: 'contacts' })))} title="주소록">
               <span aria-hidden="true">📇</span><span className="gw-wm-folder-name">주소록</span>
             </button>
           </div>

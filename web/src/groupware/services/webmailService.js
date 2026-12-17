@@ -4,8 +4,14 @@ import { apiFetch, getAccessToken } from '../lib/api.js';
 export const WEBMAIL_UNREAD_EVENT = 'gw:webmail-unread';
 export const WEBMAIL_MAX_ATTACH = 25 * 1024 * 1024;
 
-async function call(path, options) {
-  const result = await apiFetch(`/webmail${path}`, options);
+// 지금 보고 있는 메일함: '' = 내 개인메일, 'sales' = 영업메일(공용). 서버에는 X-Mail-Box 머리글로 알린다.
+let mailBox = '';
+export const getMailBox = () => mailBox;
+export function setMailBox(box) { mailBox = box || ''; }
+const boxHeaders = () => (mailBox ? { 'X-Mail-Box': mailBox } : {});
+
+async function call(path, options = {}) {
+  const result = await apiFetch(`/webmail${path}`, { ...options, headers: { ...(options.headers || {}), ...boxHeaders() } });
   if (result.error) throw result.error;
   return result.data;
 }
@@ -15,6 +21,7 @@ let lastUnread = 0;
 export const getWebmailUnread = () => lastUnread;
 // 안 읽은 수가 바뀔 때만 알린다(같은 값으로 다시 알리면 화면이 메일함을 또 불러 끊임없이 돈다).
 export function announceWebmailUnread(n) {
+  if (mailBox) return; // 공용 메일함의 수는 상단 내 메일 배지에 섞지 않는다
   if (typeof n !== 'number' || n === lastUnread) return;
   lastUnread = n;
   window.dispatchEvent(new CustomEvent(WEBMAIL_UNREAD_EVENT, { detail: lastUnread }));
@@ -28,7 +35,9 @@ export const webmailService = {
   adminUnlink: (userId) => call('/admin/unlink', { method: 'POST', body: { user_id: userId } }),
   saveSettings: (settings) => call('/settings', { method: 'POST', body: settings }),
   async check(force = false) {
-    const r = await call('/check', { method: 'POST', body: { force } });
+    const result = await apiFetch('/webmail/check', { method: 'POST', body: { force } });
+    if (result.error) throw result.error;
+    const r = result.data;
     if (r?.linked) announceWebmailUnread(r.unseen ?? 0);
     return r;
   },
@@ -59,7 +68,7 @@ export const webmailService = {
 
   async download(path, filename, { open = false } = {}) {
     const token = getAccessToken();
-    const response = await fetch(`/api/gw/webmail${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const response = await fetch(`/api/gw/webmail${path}`, { headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...boxHeaders() } });
     if (!response.ok) { let msg = '파일을 받지 못했습니다.'; try { msg = (await response.json())?.error?.message || msg; } catch { /* 무시 */ } throw new Error(msg); }
     const cd = response.headers.get('content-disposition') || '';
     const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
