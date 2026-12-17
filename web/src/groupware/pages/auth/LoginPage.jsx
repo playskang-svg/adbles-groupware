@@ -79,7 +79,7 @@ export default function LoginPage() {
       <form className="gw-form" onSubmit={handleSubmit} aria-describedby="login-status">
         <div className="gw-field">
           <label htmlFor="login-email">아이디</label>
-          <div className="ax-id-field"><input id="login-email" name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="예: sk" pattern="[A-Za-z0-9._-]+(@adbles\.com)?" title="회사 메일의 @ 앞부분(예: sk)" required /><span aria-hidden="true">@adbles.com</span></div>
+          <div className="ax-id-field"><input id="login-email" name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} pattern="[A-Za-z0-9._-]+(@adbles\.com)?" title="회사 메일의 @ 앞부분" required /><span aria-hidden="true">@adbles.com</span></div>
         </div>
         <PasswordField id="login-password" name="password" label="비밀번호" autoComplete="current-password" />
         <label className="gw-check-row">

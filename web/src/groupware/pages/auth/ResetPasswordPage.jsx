@@ -40,7 +40,7 @@ export default function ResetPasswordPage() {
       <form className="gw-form" onSubmit={handleSubmit} aria-describedby="reset-status">
         <div className="gw-field">
           <label htmlFor="reset-email">아이디</label>
-          <div className="ax-id-field"><input id="reset-email" name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="예: sk" pattern="[A-Za-z0-9._-]+(@adbles\.com)?" title="회사 메일의 @ 앞부분(예: sk)" required /><span aria-hidden="true">@adbles.com</span></div>
+          <div className="ax-id-field"><input id="reset-email" name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} pattern="[A-Za-z0-9._-]+(@adbles\.com)?" title="회사 메일의 @ 앞부분" required /><span aria-hidden="true">@adbles.com</span></div>
         </div>
         <FormStatus id="reset-status" message={error || message} tone={error ? 'error' : 'info'} />
         <button className="gw-primary-button" type="submit" disabled={!auth.configured || submitting}>
