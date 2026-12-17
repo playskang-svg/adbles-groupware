@@ -8,6 +8,7 @@ import {
 import {
   assertStrongPassword, auditStmt, cleanText, clientIp, isDate, isEmail, normalizeEmail, rateCheck, rateClear, rateFail,
 } from '../lib/identity.js';
+import { sendSystemMail } from '../lib/systemMail.js';
 
 const LOGIN_LIMIT = { max: 5, windowSec: 900, lockSec: 900 };      // 이메일당 15분 5회 실패 → 15분 잠금
 const LOGIN_IP_LIMIT = { max: 30, windowSec: 900, lockSec: 900 };  // IP당 15분 30회
@@ -115,6 +116,16 @@ async function signup(ctx) {
       photoToken ? new Date(Date.now() + 24 * 3600e3).toISOString() : null,
       now, now),
   ]);
+  // 승인할 사람에게 알린다(보내기 실패해도 가입은 그대로 접수).
+  const origin = new URL(ctx.request.url).origin;
+  const notice = sendSystemMail(env, {
+    to: env.APPROVAL_NOTIFY_TO || 'sk@adbles.com',
+    subject: `[애드블스 그룹웨어] 가입 승인 요청 · ${name}`,
+    title: '새 가입 신청이 들어왔습니다.',
+    lines: [`이름: ${name}`, `아이디: ${email.split('@')[0]} (${email})`, phone ? `연락처: ${phone}` : '', '관리자 > 회원 승인에서 승인하면 로그인할 수 있습니다.'].filter(Boolean),
+    button: { label: '회원 승인하러 가기', url: `${origin}/groupware/admin?section=membership` },
+  }).catch((e) => console.error('signup notice', e?.message));
+  if (ctx.execCtx?.waitUntil) ctx.execCtx.waitUntil(notice); else await notice;
   return { user: { id, email }, session: null };
 }
 
@@ -145,7 +156,8 @@ async function changePassword(ctx) {
   return { user };
 }
 
-// 이메일 서비스가 없다: 항상 같은 응답을 주고, 존재하는 계정이면 감사 로그에만 요청을 남겨 관리자가 재설정 링크를 발급하게 한다.
+// 비밀번호 재설정: 계정의 회사 메일(아이디@adbles.com)로 1시간짜리 링크를 보낸다.
+// 계정이 있든 없든 같은 응답을 준다(가입 여부를 알 수 없게).
 async function resetRequest(ctx) {
   const { env, request } = ctx;
   const email = normalizeEmail((await ctx.body()).email);
@@ -153,8 +165,23 @@ async function resetRequest(ctx) {
   await rateCheck(env, keys);
   await rateFail(env, keys[0], RESET_LIMIT);
   await rateFail(env, keys[1], RESET_EMAIL_LIMIT);
-  const user = isEmail(email) ? await first(env, 'SELECT id FROM users WHERE email=?', email) : null;
-  if (user) await auditStmt(env, null, 'password.reset_requested', 'profile', user.id).run();
+  const user = isEmail(email) ? await first(env, 'SELECT u.id, u.email, p.name FROM users u JOIN profiles p ON p.id=u.id WHERE u.email=?', email) : null;
+  if (!user) return { ok: true };
+  const token = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const expires = new Date(Date.now() + 3600e3).toISOString();
+  await batch(env, [
+    stmt(env, 'DELETE FROM password_resets WHERE user_id=?', user.id),
+    stmt(env, 'INSERT INTO password_resets (token_hash,user_id,expires_at) VALUES (?,?,?)', await sha256Hex(token), user.id, expires),
+    auditStmt(env, null, 'password.reset_requested', 'profile', user.id),
+  ]);
+  const url = `${new URL(request.url).origin}/groupware/reset-password/update?reset_token=${token}`;
+  await sendSystemMail(env, {
+    to: user.email,
+    subject: '[애드블스 그룹웨어] 비밀번호 재설정 안내',
+    title: `${user.name || ''}님, 비밀번호 재설정 링크입니다.`,
+    lines: ['아래 단추를 눌러 새 비밀번호를 정하세요. 링크는 1시간 동안 한 번만 쓸 수 있습니다.', '직접 요청하지 않았다면 이 메일은 무시하셔도 됩니다.'],
+    button: { label: '새 비밀번호 정하기', url },
+  }).catch((e) => console.error('reset mail', e?.message));
   return { ok: true };
 }
 

@@ -9,11 +9,11 @@
   "compatibility_flags": ["nodejs_compat"],
   "triggers": { "crons": ["10 19 * * *"] },
   "d1_databases": [
-    { "binding": "DB", "database_name": "adbles-groupware-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "d1/migrations" }
+    { "binding": "DB", "database_name": "adbles-groupware-db", "database_id": "3ed006a0-8681-4c43-bbe3-802771115961", "migrations_dir": "d1/migrations" }
   ],
-  "r2_buckets": [
-    { "binding": "FILES", "bucket_name": "adbles-groupware-files" }
-  ],
+  // R2(파일 저장소)는 psaksg 계정에서 아직 켜지지 않음(2026-12-17). 대시보드에서 R2 를 켠 뒤 아래 주석을 풀고 다시 배포.
+  // "r2_buckets": [ { "binding": "FILES", "bucket_name": "adbles-groupware-files" } ],
+  "routes": [ { "pattern": "gw.adbles.com", "custom_domain": true } ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

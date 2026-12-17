@@ -40,3 +40,11 @@ Cloudflare psaksg 계정(`$env:XDG_CONFIG_HOME='C:\Users\sgk76\.cf-adbles'`).
 3. `wrangler d1 migrations apply adbles-groupware-db --remote`
 4. `wrangler secret put WEBMAIL_SECRET`
 5. 도메인 결정(권장 gw.adbles.com) → wrangler.jsonc routes 추가 → `wrangler deploy`
+
+## 운영 (2026-12-17 배포)
+- 주소: https://gw.adbles.com/groupware/login (Cloudflare psaksg, Worker adbles-groupware, D1 3ed006a0-8681-4c43-bbe3-802771115961)
+- 로그인 아이디 = 회사 메일 @ 앞(sk, hk). 서버 normalizeEmail 이 @adbles.com 을 붙인다.
+- 계정: sk 강석기(개발본부 본부장/상무이사, super_admin), hk 최학규(마케팅본부 본부장/상무이사, admin). 초기 비밀번호는 사용자 지정값.
+- 비밀번호 찾기: 아이디 입력 → 회사 메일로 1시간 링크 발송(api/lib/systemMail.js). 가입 신청 → sk@adbles.com 으로 승인 요청 메일 → 관리자 > 회원 승인.
+- 비밀값: WEBMAIL_SECRET, BOARD_FILE_SECRET, SYSTEM_MAIL_USER/SYSTEM_MAIL_PASSWORD(발신 계정 sk@adbles.com), (선택) APPROVAL_NOTIFY_TO.
+- R2 미사용: psaksg 계정에서 R2 가 꺼져 있어 게시판 첨부·사진 업로드 안 됨. 대시보드에서 R2 를 켠 뒤 wrangler.jsonc 의 r2_buckets 주석을 풀고 bucket create → deploy.

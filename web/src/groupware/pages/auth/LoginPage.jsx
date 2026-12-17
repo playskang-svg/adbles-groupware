@@ -44,7 +44,7 @@ export default function LoginPage() {
       const requestedPath = location.state?.from;
       navigate(status === 'approved' && requestedPath ? requestedPath : getStatusPath(status), { replace: true });
     } catch (submitError) {
-      setError(getSafeAuthMessage(submitError, '로그인 정보를 확인할 수 없습니다. 이메일과 비밀번호를 확인해 주세요.'));
+      setError(getSafeAuthMessage(submitError, '로그인 정보를 확인할 수 없습니다. 아이디와 비밀번호를 확인해 주세요.'));
     } finally {
       setSubmitting(false);
     }
@@ -78,8 +78,8 @@ export default function LoginPage() {
 
       <form className="gw-form" onSubmit={handleSubmit} aria-describedby="login-status">
         <div className="gw-field">
-          <label htmlFor="login-email">회사 이메일</label>
-          <input id="login-email" name="email" type="email" autoComplete="username" placeholder="name@adbles.com" required />
+          <label htmlFor="login-email">아이디</label>
+          <div className="ax-id-field"><input id="login-email" name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="예: sk" pattern="[A-Za-z0-9._-]+(@adbles\.com)?" title="회사 메일의 @ 앞부분(예: sk)" required /><span aria-hidden="true">@adbles.com</span></div>
         </div>
         <PasswordField id="login-password" name="password" label="비밀번호" autoComplete="current-password" />
         <label className="gw-check-row">

@@ -8712,3 +8712,9 @@ body.groupware-root { --ax-indigo: #4f46e5; --ax-teal: #14b8a6; --ax-orange: #f9
 .gw-mail-button { position: relative; font-size: 16px; }
 .gw-mail-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
   background: var(--ax-orange, #f97316); color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px #fff; }
+
+/* 아이디 입력: 뒤에 @adbles.com 을 붙여 보여 준다 */
+.ax-id-field { display: flex; align-items: stretch; }
+.ax-id-field input { flex: 1; min-width: 0; border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+.ax-id-field span { display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid var(--gw-border); border-left: 0;
+  border-radius: 0 var(--gw-radius) var(--gw-radius) 0; background: var(--gw-background-strong); color: var(--gw-muted); font-size: 14px; white-space: nowrap; }

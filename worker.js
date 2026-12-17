@@ -21,7 +21,8 @@ function withHeaders(response, pathname) {
 export default {
   // 매일 04:10(KST) 게시판 첨부 정리. wrangler.jsonc triggers.crons 와 짝이다.
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(runBoardAttachmentCleanup(env, { calledBy: 'schedule' }));
+    // 파일 저장소(R2)가 아직 없으면 정리할 것도 없다.
+    if (env.FILES) ctx.waitUntil(runBoardAttachmentCleanup(env, { calledBy: 'schedule' }));
   },
 
   async fetch(request, env, ctx) {

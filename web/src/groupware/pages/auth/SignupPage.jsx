@@ -110,8 +110,8 @@ export default function SignupPage() {
             <input id="signup-name" name="name" type="text" autoComplete="name" required />
           </div>
           <div className="gw-field">
-            <label htmlFor="signup-email">회사 이메일</label>
-            <input id="signup-email" name="email" type="email" autoComplete="email" placeholder="name@adbles.com" required />
+            <label htmlFor="signup-email">아이디 (회사 메일 @ 앞)</label>
+            <div className="ax-id-field"><input id="signup-email" name="email" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="예: sk" pattern="[A-Za-z0-9._-]+(@adbles\.com)?" title="회사 메일의 @ 앞부분(예: sk)" required /><span aria-hidden="true">@adbles.com</span></div>
           </div>
           <div className="gw-field">
             <label htmlFor="signup-phone">연락처</label>

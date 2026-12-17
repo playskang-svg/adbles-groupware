@@ -40,7 +40,12 @@ export function assertStrongPassword(password) {
   if (!ok) fail(422, '비밀번호가 보안 기준에 맞지 않습니다.', 'weak_password');
 }
 
-export const normalizeEmail = (v) => String(v ?? '').trim().toLowerCase();
+// 로그인 아이디는 회사 메일의 @ 앞(sk, hk)만 쓴다. @ 가 없으면 @adbles.com 을 붙여 같은 계정으로 본다.
+export const LOGIN_DOMAIN = 'adbles.com';
+export const normalizeEmail = (v) => {
+  const s = String(v ?? '').trim().toLowerCase();
+  return s && !s.includes('@') ? `${s}@${LOGIN_DOMAIN}` : s;
+};
 export const isEmail = (v) => v.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 export const cleanText = (v, max) => {
   const s = typeof v === 'string' ? v.trim() : '';
