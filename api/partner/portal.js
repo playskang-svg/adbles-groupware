@@ -8,8 +8,9 @@ import { hashPassword, verifyPassword, sha256Hex } from '../lib/auth.js';
 import { sealPassword } from '../lib/webmailCrypto.js';
 import { sendSystemMail } from '../lib/systemMail.js';
 import {
-  CODE_RE, REF_DAYS, PRODUCTS, productOf, STAGES, STAGE_LABEL, COMMISSION_LABEL, PAYOUT_LABEL,
-  won, esc, maskName, ymd, getSettings, getGrades, rateOf, gradeName, taxOf, newCode, recordWebOrder, settle, summaryOf,
+  CODE_RE, REF_DAYS, LINK_PRODUCTS, productOf, STAGES, STAGE_LABEL, COMMISSION_LABEL, PAYOUT_LABEL, KIND_LABEL, TYPE_LABEL, TAX_TYPES, SERVICE_NAME,
+  won, esc, maskName, ymd, getSettings, getGrades, activeGrades, rateFor, rateSummary, gradeName, payoutTax, taxTypeOf, newCode,
+  recordWebOrder, recordWebLead, settle, summaryOf,
 } from './core.js';
 
 const ADMIN_MAIL = 'sk@adbles.com';
@@ -103,58 +104,73 @@ ${body}
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', ...(index ? {} : { 'x-robots-tag': 'noindex' }) } });
 }
 
+// 등급표: L1~L3(자동 승급) + 예외 등급. 예전 4·5단계(legacy)는 보이지 않는다
 function gradeTable(grades, current) {
-  return `<div class="tbl"><table><thead><tr><th>등급</th><th>커미션</th><th>설명</th></tr></thead><tbody>${grades.map((g) => `<tr${g.level === current ? ' class="grade-now"' : ''}><td><b>${g.level}. ${esc(g.name)}</b>${g.level === current ? ' <span class="pill t">내 등급</span>' : ''}</td><td><b>${Number(g.rate)}%</b></td><td class="muted">${esc(g.description || '')}</td></tr>`).join('')}</tbody></table></div>`;
+  const list = activeGrades(grades);
+  const cond = (g) => (g.kind === 'exec' ? '회사가 지정(지정 영업 파트너·본부장)' : Number(g.min_sales) > 0 || Number(g.min_count) > 0 ? `확정 누적 ${won(g.min_sales)}원 또는 ${Number(g.min_count)}건` : '가입하면 바로');
+  return `<div class="tbl"><table><thead><tr><th>등급</th><th>구독형<br><small>웹사이트 기본형·프리미엄</small></th><th>구축형<br><small>ERP·그룹웨어, AI 시범·본 구축</small></th><th>AI 진단</th><th>조건</th></tr></thead><tbody>${list.map((g) => {
+    const now = g.level === Number(current) ? ' <span class="pill t">내 등급</span>' : '';
+    if (g.kind === 'exec') return `<tr${now ? ' class="grade-now"' : ''}><td><b>${esc(g.name)}</b>${now}</td><td colspan="3"><b>1년 차(첫 결제) ${Number(g.rate_sub)}%</b> → 2년 차(갱신)부터 ${Number(g.rate_renewal)}%</td><td class="muted">${cond(g)}</td></tr>`;
+    return `<tr${now ? ' class="grade-now"' : ''}><td><b>L${g.level} ${esc(g.name)}</b>${now}</td><td><b>${Number(g.rate_sub)}%</b></td><td><b>${Number(g.rate_build)}%</b>${Number(g.rate_maint) ? `<div class="note">+유지보수 12개월 ${Number(g.rate_maint)}%</div>` : ''}</td><td><b>${Number(g.rate_diag)}%</b></td><td class="muted">${cond(g)}</td></tr>`;
+  }).join('')}</tbody></table></div>`;
 }
 
 /* ---------- 소개 ---------- */
 async function landing(env, base, partner) {
   const [grades, s] = await Promise.all([getGrades(env), getSettings(env)]);
-  const top = Math.max(...grades.map((g) => Number(g.rate)));
+  const auto = grades.filter((g) => g.kind === 'auto');
+  const top = Math.max(0, ...auto.flatMap((g) => [g.rate_sub, g.rate_build, g.rate_diag].map(Number)));
+  const first = auto[0];
   const body = `
 <section class="hero"><div class="wrap">
-<h1>애드블스 서비스를 소개하고<br><em>계약 금액의 최대 ${top}%</em>를 수익으로 받으세요</h1>
-<p>가입하면 바로 ${esc(grades[0]?.name || '첫')} 등급으로 시작합니다. 상품마다 내 링크를 받아 소개하고, 고객이 결제한 뒤 ${s.hold_days}일 동안 취소가 없으면 수익이 확정돼 출금 신청을 할 수 있어요. 직원도, 일반인도 가입할 수 있습니다.</p>
+<h1>애드블스 서비스를 소개하고<br><em>실결제 금액의 최대 ${top}%</em>를 수익으로 받으세요</h1>
+<p>가입하면 바로 ${esc(first ? `L${first.level} ${first.name}` : '첫')} 등급으로 시작하고, 실적이 쌓이면 등급이 자동으로 올라가요. 상품마다 내 링크를 받아 소개하고, 고객이 결제한 뒤 ${s.hold_days}일(환불 기간) 동안 취소가 없으면 수익이 확정돼 출금 신청을 할 수 있어요. 직원도, 일반인도 가입할 수 있습니다.</p>
 <div class="row">${partner ? `<a class="btn orange" href="${base}/dashboard">내 대시보드 열기</a>` : `<a class="btn orange" href="${base}/join">파트너 가입하기</a><a class="btn ghost" href="${base}/login">로그인</a>`}</div>
 </div></section>
 <section class="blk"><div class="wrap"><h2>수익이 확정되는 과정</h2><p class="lead">처음 주문이 들어온 순간부터 확정·출금까지 대시보드에서 단계별로 볼 수 있어요.</p>
 <ol class="steps">
-<li><b>가입하고 링크 받기</b><span>상품마다 내 영업코드가 들어간 링크가 바로 만들어져요.</span></li>
-<li><b>소개하기</b><span>블로그·SNS·지인에게 링크를 보내요. 링크를 누른 뒤 ${REF_DAYS}일 안의 주문이 내 실적이에요.</span></li>
-<li><b>결제·PRD 접수</b><span>고객이 결제하면 커미션이 '확정 대기'로 잡히고, 이어서 제작 요청서(PRD)가 접수돼요.</span></li>
-<li><b>${s.hold_days}일 뒤 확정·출금</b><span>PRD 접수 뒤 결제일부터 ${s.hold_days}일 동안 취소가 없으면 확정. ${won(s.min_payout)}원부터 출금 신청할 수 있어요.</span></li>
+<li><b>가입하고 링크 받기</b><span>영업코드는 하나예요. 상품마다 그 코드가 들어간 링크가 바로 만들어져요.</span></li>
+<li><b>소개하기</b><span>블로그·SNS·지인에게 링크를 보내요. 링크를 누른 뒤 ${REF_DAYS}일 안의 결제·상담 신청이 내 실적이에요.</span></li>
+<li><b>결제</b><span>고객이 결제하면 실결제 금액 × 내 등급 요율로 커미션이 '확정 대기'로 잡혀요. 맞춤형 상품은 상담 뒤 계약되면 잡혀요.</span></li>
+<li><b>${s.hold_days}일 뒤 확정·출금</b><span>결제일부터 ${s.hold_days}일(환불 기간) 동안 취소가 없으면 확정. ${won(s.min_payout)}원부터 출금 신청할 수 있어요.</span></li>
 </ol></div></section>
-<section class="blk" style="padding-top:0"><div class="wrap"><h2>등급별 커미션</h2><p class="lead">가입하면 1단계부터 시작합니다. 등급은 실적과 활동을 보고 애드블스가 올려 드려요.</p><div class="card">${gradeTable(grades, partner?.grade)}</div></div></section>
-<section class="blk" style="padding-top:0"><div class="wrap"><h2>소개할 수 있는 상품</h2><p class="lead">홈페이지·랜딩페이지는 온라인 결제까지 자동으로 기록되고, 상담형 상품은 상담 뒤 계약되면 기록돼요.</p>
-<div class="card"><div class="tbl"><table><thead><tr><th>상품</th><th>설명</th></tr></thead><tbody>${PRODUCTS.filter((p) => p.key !== 'home').map((p) => `<tr><td><b>${esc(p.name)}</b></td><td class="muted">${esc(p.desc)}</td></tr>`).join('')}</tbody></table></div></div></div></section>
+<section class="blk" style="padding-top:0"><div class="wrap"><h2>등급별 커미션</h2><p class="lead">가입하면 L1부터 시작합니다. 확정된 실적이 기준을 넘으면 다음 결제부터 높은 요율이 자동으로 적용돼요(내려가지 않아요).</p><div class="card">${gradeTable(grades, partner?.grade)}</div></div></section>
+<section class="blk" style="padding-top:0"><div class="wrap"><h2>추천인 보상</h2><div class="card"><ul style="margin:0;padding-left:18px">
+<li>내 추천 링크로 가입한 파트너가 실적을 내면, 그 결제 금액의 <b>${s.referral_rate}%</b>를 회사 몫에서 따로 드려요. 추천받은 파트너의 커미션은 줄지 않아요.</li>
+<li>추천 보상은 <b>바로 아래 한 단계까지만</b> 인정해요. 그 아래(3단계 이상)는 적립하지 않아요. 가입비·구매 조건도 없어요.</li>
+</ul></div></div></section>
+<section class="blk" style="padding-top:0"><div class="wrap"><h2>소개할 수 있는 상품</h2><p class="lead">웹사이트·AI 진단은 온라인 결제까지 자동으로 기록되고, 맞춤형 상품(ERP·그룹웨어, AI 시범·본 구축)은 상담 신청이 내 실적으로 접수된 뒤 계약되면 기록돼요.</p>
+<div class="card"><div class="tbl"><table><thead><tr><th>상품</th><th>유형</th><th>설명</th></tr></thead><tbody>${LINK_PRODUCTS.filter((p) => p.key !== 'home').map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(TYPE_LABEL[p.type] || '')}</td><td class="muted">${esc(p.desc)}</td></tr>`).join('')}</tbody></table></div></div></div></section>
 <section class="blk" style="padding-top:0"><div class="wrap"><h2>꼭 알아 두세요</h2><div class="card"><ul style="margin:0;padding-left:18px">
 <li>소개 글에는 "애드블스 파트너 활동으로 수수료를 받을 수 있음"처럼 <b>광고·제휴 사실을 표시</b>해야 해요(공정거래위원회 추천·보증 심사지침).</li>
 <li>본인이나 가족 명의 결제, 거짓·과장 광고, 스팸 홍보로 생긴 주문은 수익에서 빠져요.</li>
-<li>확정 전에 취소·환불된 주문은 커미션도 취소돼요. 커미션은 실제 결제 금액 기준이에요.</li>
-<li>출금할 때 사업소득 원천징수(${s.tax_rate}%)를 빼고 등록한 계좌로 보내 드려요.</li>
+<li>주문이 취소·환불되면 그 커미션도 자동으로 빠져요. 이미 지급한 뒤라면 다음 출금에서 빼요. 커미션은 실제 결제 금액(할인가) 기준이에요.</li>
+<li>개인(프리랜서)은 사업소득 원천징수(${s.tax_rate}%)를 빼고, 사업자는 원천징수 없이 세금계산서(면세사업자는 계산서, 용역명 '${SERVICE_NAME}')를 받고 보내 드려요.</li>
 </ul></div></div></section>`;
-  return shell(base, '파트너 프로그램', body, { partner, index: true, desc: `애드블스 서비스를 소개하고 계약 금액의 최대 ${top}%를 받는 파트너 프로그램. 상품별 내 링크, 주문 진행 확인, 수익 확정 후 출금 신청.` });
+  return shell(base, '파트너 프로그램', body, { partner, index: true, desc: `애드블스 서비스를 소개하고 실결제 금액의 최대 ${top}%를 받는 파트너 프로그램. 상품별 내 링크, 자동 승급, 주문 진행 확인, ${s.hold_days}일 뒤 확정·출금.` });
 }
 
 function terms(base, s) {
   return shell(base, '파트너 약관', `<div class="wrap" style="max-width:780px;padding-top:26px"><h1>애드블스 파트너 약관</h1><div class="card"><ol style="padding-left:18px;margin:0">
 <li><b>목적</b>: 이 약관은 애드블스(이하 회사)의 서비스를 소개하고 커미션을 받는 파트너 활동의 조건을 정합니다.</li>
-<li><b>가입</b>: 만 19세 이상 누구나 가입할 수 있으며 회사 직원도 가입할 수 있습니다. 가입하면 1단계 등급으로 시작합니다.</li>
-<li><b>실적 인정</b>: 파트너 링크를 누른 고객이 ${REF_DAYS}일 안에 주문하면 그 파트너의 실적입니다. 여러 파트너 링크를 눌렀다면 마지막 링크가 기준입니다. 상담형 상품은 상담 때 확인된 영업코드로 회사가 등록합니다.</li>
-<li><b>커미션</b>: 실제 결제 금액에 결제 시점 등급(또는 회사가 정한 개별율)의 비율을 곱합니다. 등급과 비율은 회사가 정하고 바꿀 수 있으며, 바뀐 비율은 그 뒤 결제분부터 적용합니다.</li>
-<li><b>확정</b>: 제작 요청서(PRD)가 접수되고, 결제일부터 ${s.hold_days}일 동안 취소·환불이 없으면 확정됩니다. 확정 전 취소·환불 건의 커미션은 취소되고, 지급 뒤 환불된 건은 다음 지급에서 뺄 수 있습니다.</li>
-<li><b>출금</b>: 확정 금액이 ${won(s.min_payout)}원 이상이면 출금 신청할 수 있습니다. 회사는 사업소득 원천징수(${s.tax_rate}%)를 뺀 금액을 파트너 명의 계좌로 보냅니다. 세금 신고를 위해 필요한 정보를 따로 요청할 수 있습니다.</li>
-<li><b>금지</b>: 본인·가족 명의 결제, 거짓·과장 광고, 회사 사칭, 스팸·무단 문자, 광고 표시 없는 홍보, 검색 광고에 회사 상표 무단 사용. 위반하면 해당 커미션을 취소하고 활동을 멈출 수 있습니다.</li>
+<li><b>가입</b>: 만 19세 이상 누구나 가입할 수 있으며 회사 직원도 가입할 수 있습니다. 가입하면 L1 등급으로 시작합니다. 가입비나 구매 조건은 없습니다.</li>
+<li><b>실적 인정</b>: 파트너 링크를 누른 고객이 ${REF_DAYS}일 안에 결제하거나 상담을 신청하면 그 파트너의 실적입니다. 여러 파트너 링크를 눌렀다면 마지막 링크가 기준입니다. 맞춤형 상품은 상담 신청 때 저장된 영업코드(또는 상담 때 확인된 영업코드)로 회사가 계약 금액을 등록합니다.</li>
+<li><b>커미션</b>: 실제 결제 금액(할인가)에 결제 시점 등급의 상품 유형별 비율(구독형·구축형·AI 진단)을 곱합니다. 확정된 누적 실적이 등급 기준을 넘으면 등급이 자동으로 오르고, 오른 비율은 그 뒤 결제분부터 적용합니다. 회사가 지정한 예외 등급은 1년 차(첫 결제) 비율과 2년 차 이후 갱신 비율을 따로 정합니다. 등급과 비율은 회사가 정하고 바꿀 수 있으며, 바뀐 비율은 그 뒤 결제분부터 적용합니다.</li>
+<li><b>추천인 보상</b>: 파트너가 추천해 가입한 파트너(하위 파트너)의 실적에 대해, 추천한 파트너(상위 파트너)에게 결제 금액의 ${s.referral_rate}%를 회사 몫에서 따로 지급합니다. 하위 파트너의 커미션은 줄지 않습니다. 추천 보상은 상위 한 단계까지만 인정하며, 그 위(3단계 이상)로는 적립하지 않습니다.</li>
+<li><b>확정</b>: 결제일부터 ${s.hold_days}일(환불 기간) 동안 취소·환불이 없으면 확정됩니다. 확정 전 취소·환불 건의 커미션은 자동으로 취소되고, 지급 뒤 환불된 건은 다음 지급에서 뺍니다.</li>
+<li><b>출금·세금</b>: 확정 금액이 ${won(s.min_payout)}원 이상이면 출금 신청할 수 있습니다. 개인(프리랜서)은 사업소득 원천징수(${s.tax_rate}%)를 뺀 금액을 보내고, 사업자는 원천징수 없이 세금계산서(면세사업자는 계산서)를 받은 뒤 보냅니다. 세금계산서의 품목은 실제 용역명('${SERVICE_NAME}')으로 적습니다. 지급은 파트너 명의 계좌로만 합니다.</li>
+<li><b>금지</b>: 본인·가족 명의 결제, 거짓·과장 광고, 회사 사칭, 스팸·무단 문자, 광고 표시 없는 홍보, 검색 광고에 회사 상표 무단 사용, 가입이나 구매를 조건으로 하위 파트너를 모으는 행위. 위반하면 해당 커미션을 취소하고 활동을 멈출 수 있습니다.</li>
 <li><b>광고 표시</b>: 파트너는 공정거래위원회 추천·보증 심사지침에 따라 경제적 이해관계를 소개 글에 표시해야 합니다.</li>
-<li><b>개인정보</b>: 이름·이메일·휴대폰·활동 채널(가입), 은행·예금주·계좌번호(출금)를 파트너 관리와 커미션 지급에 쓰며, 탈퇴 후 관계 법령에 따른 기간(세금 관련 5년)이 지나면 지웁니다. 계좌번호는 암호화해 저장합니다.</li>
+<li><b>개인정보</b>: 이름·이메일·휴대폰·활동 채널·추천인(가입), 은행·예금주·계좌번호·사업자 정보(출금)를 파트너 관리와 커미션 지급에 쓰며, 탈퇴 후 관계 법령에 따른 기간(세금 관련 5년)이 지나면 지웁니다. 계좌번호는 암호화해 저장합니다.</li>
 <li><b>탈퇴·변경</b>: 파트너는 언제든 탈퇴를 요청할 수 있고(contact@adbles.com), 확정된 커미션은 탈퇴 후에도 지급합니다. 회사는 이 약관을 바꿀 때 포털에 미리 알립니다.</li>
 </ol></div></div>`, { index: true });
 }
 
 /* ---------- 가입·로그인 화면 ---------- */
-function joinPage(base) {
+function joinPage(base, by = '') {
+  const code = CODE_RE.test(String(by).toLowerCase()) ? String(by).toLowerCase() : '';
   return shell(base, '파트너 가입', `<div class="wrap"><form class="form card" data-api="${base}/api/join">
-<h1>파트너 가입</h1><p class="lead">가입하면 바로 1단계 등급으로 활동을 시작해요.</p>
+<h1>파트너 가입</h1><p class="lead">가입하면 바로 L1 등급으로 활동을 시작해요.</p>
 <label class="f">이름<input name="name" required maxlength="30" autocomplete="name"></label>
 <label class="f">이메일 (로그인 아이디)<input type="email" name="email" required maxlength="100" autocomplete="email"></label>
 <label class="f">휴대폰<input name="phone" required inputmode="tel" maxlength="20" autocomplete="tel" placeholder="010-0000-0000"></label>
@@ -162,13 +178,15 @@ function joinPage(base) {
 <label class="f">비밀번호 확인<input type="password" name="pw2" required minlength="8" maxlength="64" autocomplete="new-password"></label>
 <label class="f">주로 소개할 곳<select name="channel" required><option value="">선택해 주세요</option>${CHANNELS.map((c) => `<option>${esc(c)}</option>`).join('')}</select></label>
 <label class="f">채널 주소 (선택)<input name="channel_url" maxlength="200" placeholder="블로그·SNS 주소"></label>
+<label class="f">추천인 영업코드 (선택)<input name="by" maxlength="7" value="${esc(code)}" placeholder="예: ad3k7mz" autocapitalize="off"><small>나를 소개한 파트너가 있으면 적어 주세요. 가입한 뒤에는 바꿀 수 없어요.</small></label>
 <label class="c"><input type="checkbox" name="agree_terms"><span>[필수] <a href="${base}/terms" target="_blank" rel="noopener">파트너 약관</a>에 동의합니다.</span></label>
 <label class="c"><input type="checkbox" name="agree_privacy"><span>[필수] 개인정보 수집·이용에 동의합니다.</span></label>
-<div class="agree-box">수집 항목: 이름, 이메일, 휴대폰, 활동 채널 · 목적: 파트너 관리와 커미션 지급 · 보관: 탈퇴 후 관계 법령 기간(세금 관련 5년)까지</div>
+<div class="agree-box">수집 항목: 이름, 이메일, 휴대폰, 활동 채널, 추천인 · 목적: 파트너 관리와 커미션 지급 · 보관: 탈퇴 후 관계 법령 기간(세금 관련 5년)까지</div>
 <label class="c"><input type="checkbox" name="marketing"><span>[선택] 파트너 소식·프로모션 안내를 받겠습니다.</span></label>
 <button class="btn orange" type="submit" style="width:100%">가입하고 시작하기</button><p class="msg" role="alert"></p>
 <p class="note">이미 가입하셨나요? <a href="${base}/login">로그인</a></p></form></div>`);
 }
+
 function loginPage(base, next = '') {
   return shell(base, '로그인', `<div class="wrap"><form class="form card" data-api="${base}/api/login">
 <h1>파트너 로그인</h1><p class="lead">내 링크와 주문 진행, 수익을 확인하세요.</p><input type="hidden" name="next" value="${esc(next)}">
@@ -192,12 +210,6 @@ function resetPage(base, token) {
 }
 
 /* ---------- 대시보드 ---------- */
-// 운영(adbles.com)에서는 어느 주소로 들어와도 링크는 partner.adbles.com 으로 통일한다.
-function linkOf(origin, base, code, key) {
-  const root = /(^|\.)adbles\.com$/.test(new URL(origin).hostname) ? 'https://partner.adbles.com' : `${origin}${base}`;
-  return `${root}/r/${code}/${key}`;
-}
-
 function progress(o) {
   if (o.stage === 'canceled') return '<span class="pill r">취소</span>';
   const idx = STAGES.findIndex(([k]) => k === o.stage);
@@ -206,64 +218,97 @@ function progress(o) {
 function commissionCell(o, s) {
   if (o.c_status) {
     const tone = { hold: 'o', confirmed: 't', requested: 't', paid: 'g', canceled: 'r' }[o.c_status] || '';
-    const when = o.c_status !== 'hold' ? '' : o.stage === 'paid' ? `<div class="note">PRD 접수 후, ${ymd(o.hold_until)}부터 확정</div>` : `<div class="note">${ymd(o.hold_until)} 확정 예정</div>`;
-    return `<b>${won(o.c_amount)}원</b> <span class="note">(${Number(o.c_rate)}%)</span><div><span class="pill ${tone}">${COMMISSION_LABEL[o.c_status] || o.c_status}</span></div>${when}`;
+    const when = o.c_status !== 'hold' ? '' : s.require_prd && o.stage === 'paid' ? `<div class="note">PRD 접수 후, ${ymd(o.hold_until)}부터 확정</div>` : `<div class="note">${ymd(o.hold_until)} 확정 예정</div>`;
+    return `<b>${won(o.c_amount)}원</b> <span class="note">(${Number(o.c_rate)}%${o.is_renewal ? ' · 갱신' : ''})</span><div><span class="pill ${tone}">${COMMISSION_LABEL[o.c_status] || o.c_status}</span></div>${when}`;
   }
   if (o.stage === 'canceled') return '<span class="muted">-</span>';
   if (o.self_flag) return '<span class="pill r">본인 주문 확인 중</span>';
+  if (o.stage === 'lead') return '<span class="muted">상담 중 · 계약되면 계산</span>';
   if (o.stage === 'ordered') return '<span class="muted">결제 후 계산</span>';
   if (!o.amount) return '<span class="muted">금액 확인 중</span>';
   return `<span class="muted">곧 반영 (${s.hold_days}일 확정 대기)</span>`;
 }
 
+// 다음 자동 등급까지 남은 실적(확정된 내 주문 기준)
+function nextGrade(p, grades, stat) {
+  const g = grades.find((x) => x.level === Number(p.grade));
+  if (!g || g.kind !== 'auto') return '';
+  const nx = grades.filter((x) => x.kind === 'auto' && x.level > g.level).sort((a, b) => a.level - b.level)[0];
+  if (!nx) return '가장 높은 자동 등급이에요.';
+  return `다음 등급 L${nx.level} ${esc(nx.name)}까지: 확정 누적 ${won(stat?.sales)}원 / ${won(nx.min_sales)}원, 또는 ${Number(stat?.n || 0)}건 / ${Number(nx.min_count)}건`;
+}
+const rootOf = (origin, base) => (/(^|\.)adbles\.com$/.test(new URL(origin).hostname) ? 'https://partner.adbles.com' : `${origin}${base}`);
+
 async function dashboard(env, request, base, p) {
   await settle(env).catch((e) => console.error('settle', e?.message));
+  p = { ...p, ...(await first(env, 'SELECT grade, grade_at FROM partners WHERE id = ?', p.id)) }; // 방금 자동 승급됐을 수 있다
   const origin = new URL(request.url).origin;
-  const [grades, s, sum, orders, payouts, clicks] = await Promise.all([
+  const [grades, s, sum, orders, payouts, clicks, stat, kids, refc] = await Promise.all([
     getGrades(env), getSettings(env), summaryOf(env, p.id),
     all(env, `SELECT o.*, c.status AS c_status, c.amount AS c_amount, c.rate AS c_rate, c.hold_until FROM partner_orders o LEFT JOIN partner_commissions c ON c.order_id = o.id WHERE o.partner_id = ? ORDER BY o.ordered_at DESC LIMIT 100`, p.id),
     all(env, 'SELECT * FROM partner_payouts WHERE partner_id = ? ORDER BY requested_at DESC LIMIT 50', p.id),
     all(env, "SELECT product, SUM(n) AS n FROM partner_clicks WHERE code = ? AND day >= date('now', '-30 days') GROUP BY product", p.code),
+    first(env, "SELECT COALESCE(SUM(base), 0) AS sales, COUNT(*) AS n FROM partner_commissions WHERE partner_id = ? AND kind = 'direct' AND status IN ('confirmed', 'requested', 'paid')", p.id),
+    all(env, 'SELECT name, code, created_at, status FROM partners WHERE parent_id = ? ORDER BY created_at DESC LIMIT 100', p.id),
+    all(env, "SELECT c.*, o.product_name, o.product, o.code AS child_code, o.ordered_at FROM partner_commissions c LEFT JOIN partner_orders o ON o.id = c.src_order_id WHERE c.partner_id = ? AND c.kind IN ('referral', 'clawback') ORDER BY c.created_at DESC LIMIT 100", p.id),
   ]);
-  const rate = rateOf(p, grades);
   const clickBy = Object.fromEntries(clicks.map((c) => [c.product, c.n]));
   const clickTotal = clicks.reduce((a, c) => a + Number(c.n || 0), 0);
-  const canPayout = sum.confirmed >= s.min_payout && sum.confirmed > 0 && p.bank_account_enc && !payouts.some((x) => x.status === 'requested');
-  const t = taxOf(sum.confirmed, s.tax_rate);
+  const biz = taxTypeOf(p) !== 'individual';
+  const busy = payouts.some((x) => x.status === 'requested');
+  const canPayout = sum.confirmed >= s.min_payout && sum.confirmed > 0 && p.bank_account_enc && !busy && (!biz || p.biz_no);
+  const t = payoutTax(p, sum.confirmed, s);
   const payoutWhy = !p.bank_account_enc ? '아래 계정 설정에서 정산 계좌를 먼저 등록해 주세요.'
-    : payouts.some((x) => x.status === 'requested') ? '처리 중인 출금 신청이 있어요. 지급되면 다시 신청할 수 있어요.'
-      : sum.confirmed < s.min_payout ? `확정 금액이 ${won(s.min_payout)}원 이상이면 신청할 수 있어요.` : '';
+    : biz && !p.biz_no ? '아래 계정 설정에서 사업자등록번호를 먼저 적어 주세요.'
+      : busy ? '처리 중인 출금 신청이 있어요. 지급되면 다시 신청할 수 있어요.'
+        : sum.confirmed < s.min_payout ? `확정 금액이 ${won(s.min_payout)}원 이상이면 신청할 수 있어요.` : '';
+  const payoutLine = biz
+    ? `확정 ${won(sum.confirmed)}원 · ${p.tax_type === 'exempt' ? '계산서' : '세금계산서'}(용역명 '${SERVICE_NAME}')를 받은 뒤 원천징수 없이 <b>${won(t.net)}원</b> 입금`
+    : `확정 ${won(sum.confirmed)}원 − 원천징수 ${won(t.tax)}원 = <b>${won(t.net)}원</b> 입금 예정`;
+  const root = rootOf(origin, base);
+  const joinLink = `${root}/join?by=${p.code}`;
+  const refSum = refc.filter((c) => c.status !== 'canceled').reduce((a, c) => a + Number(c.amount || 0), 0);
+  const next = nextGrade(p, grades, stat);
 
   const body = `<div class="wrap">
 ${p.status === 'paused' ? '<div class="card" style="border-color:#f3b27a;background:#fff7f0"><b>활동이 잠시 멈춰 있어요.</b> 링크를 통한 새 주문은 기록되지 않아요. 문의: contact@adbles.com</div>' : ''}
-<div class="dash-head"><h1>${esc(p.name)}님의 파트너 대시보드</h1><span class="badge-grade">${esc(gradeName(p.grade, grades))} · 커미션 <b>${rate}%</b>${p.is_staff ? ' · 직원' : ''}</span></div>
+<div class="dash-head"><h1>${esc(p.name)}님의 파트너 대시보드</h1><span class="badge-grade">${esc(gradeName(p.grade, grades))} · <b>${esc(rateSummary(p, grades))}</b>${p.is_staff ? ' · 직원' : ''}</span></div>
+${next ? `<p class="note" style="margin:-6px 0 12px">${next}</p>` : ''}
 <div class="stats">
 <div class="stat main"><span>출금 가능(확정)</span><b>${won(sum.confirmed)}원</b></div>
 <div class="stat"><span>확정 대기</span><b>${won(sum.hold)}원</b></div>
 <div class="stat"><span>출금 신청 중</span><b>${won(sum.requested)}원</b></div>
 <div class="stat"><span>누적 지급</span><b>${won(sum.paid)}원</b></div>
 </div>
-<div class="card"><div class="row" style="align-items:center;justify-content:space-between"><div><b>출금 신청</b><div class="note">${canPayout ? `확정 ${won(sum.confirmed)}원 − 원천징수 ${won(t.tax)}원 = <b>${won(t.net)}원</b> 입금 예정` : esc(payoutWhy)}</div></div>
+<div class="card"><div class="row" style="align-items:center;justify-content:space-between"><div><b>출금 신청</b><div class="note">${canPayout ? payoutLine : esc(payoutWhy)}</div></div>
 <form data-api="${base}/api/payout" data-confirm="확정 금액 ${won(sum.confirmed)}원을 출금 신청할까요?"><button class="btn orange" type="submit" ${canPayout ? '' : 'disabled'}>출금 신청</button><p class="msg" role="alert"></p></form></div></div>
 
-<div class="card links"><div class="row" style="justify-content:space-between;align-items:center"><div><b>상품별 내 링크</b> <span class="note">영업코드 <b>${esc(p.code)}</b> · 최근 30일 클릭 ${won(clickTotal)}회</span></div></div>
-<ul>${PRODUCTS.map((x) => { const l = linkOf(origin, base, p.code, x.key); return `<li><strong>${esc(x.name)}</strong><button type="button" class="btn sm line" data-copy="${esc(l)}">링크 복사</button><small>${esc(x.desc)} · 클릭 ${won(clickBy[x.key] || 0)}회</small><code>${esc(l)}</code></li>`; }).join('')}</ul>
-<p class="note" style="margin:10px 0 0">소개 글에는 "애드블스 파트너 활동으로 수수료를 받을 수 있음"을 꼭 함께 적어 주세요. 상담형 상품은 고객이 상담할 때 영업코드 <b>${esc(p.code)}</b>를 말하면 확실하게 기록돼요.</p></div>
+<div class="card links"><div class="row" style="justify-content:space-between;align-items:center"><div><b>상품별 내 링크</b> <span class="note">영업코드 <b>${esc(p.code)}</b> 하나로 모든 상품 · 최근 30일 클릭 ${won(clickTotal)}회 · 링크를 누른 뒤 ${REF_DAYS}일 동안 실적 인정</span></div></div>
+<ul>${LINK_PRODUCTS.map((x) => { const l = `${root}/r/${p.code}/${x.key}`; return `<li><strong>${esc(x.name)} <span class="pill">${esc(TYPE_LABEL[x.type] || '')} ${rateFor(p, grades, x.type, false)}%</span></strong><button type="button" class="btn sm line" data-copy="${esc(l)}">링크 복사</button><small>${esc(x.desc)} · 클릭 ${won(clickBy[x.key] || 0)}회</small><code>${esc(l)}</code></li>`; }).join('')}</ul>
+<p class="note" style="margin:10px 0 0">소개 글에는 "애드블스 파트너 활동으로 수수료를 받을 수 있음"을 꼭 함께 적어 주세요. 맞춤형 상품은 내 링크로 들어온 상담 신청이 '상담 접수'로 기록되고, 계약되면 금액이 들어가요. 고객이 상담할 때 영업코드 <b>${esc(p.code)}</b>를 말해도 돼요.</p></div>
 
-<div class="card"><b>주문 진행</b> <span class="note">주문 접수 → 결제 완료 → PRD 접수 → 제작·진행 → 완료, PRD 접수 후 결제일부터 ${s.hold_days}일이 지나면 커미션 확정</span>
-${orders.length ? `<div class="tbl" style="margin-top:10px"><table><thead><tr><th>주문일</th><th>상품 · 고객</th><th>결제 금액</th><th>진행</th><th>커미션</th></tr></thead><tbody>${orders.map((o) => `<tr><td>${ymd(o.ordered_at)}</td><td><b>${esc(o.product_name || productOf(o.product)?.name || '-')}</b><div class="note">${esc(maskName(o.customer_name))}</div></td><td>${o.amount ? `${won(o.amount)}원` : '<span class="muted">확인 중</span>'}</td><td>${progress(o)}</td><td>${commissionCell(o, s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:10px 0 0">아직 들어온 주문이 없어요. 위 링크를 소개해 보세요.</p>'}</div>
+<div class="card links"><b>파트너 추천</b> <span class="note">이 링크로 가입한 파트너가 실적을 내면 결제 금액의 ${s.referral_rate}%를 회사 몫에서 따로 드려요(바로 아래 한 단계까지만).</span>
+<ul><li><strong>추천 가입 링크</strong><button type="button" class="btn sm line" data-copy="${esc(joinLink)}">링크 복사</button><small>내가 추천한 파트너 ${kids.length}명 · 추천 보상 ${won(refSum)}원</small><code>${esc(joinLink)}</code></li></ul>
+${kids.length ? `<div class="tbl" style="margin-top:8px"><table><thead><tr><th>추천한 파트너</th><th>영업코드</th><th>가입일</th></tr></thead><tbody>${kids.map((k) => `<tr><td>${esc(maskName(k.name))}</td><td>${esc(k.code)}</td><td>${ymd(k.created_at)}${k.status !== 'active' ? ' <span class="pill r">멈춤</span>' : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${refc.length ? `<div class="tbl" style="margin-top:8px"><table><thead><tr><th>날짜</th><th>내용</th><th>금액</th><th>상태</th></tr></thead><tbody>${refc.map((c) => `<tr><td>${ymd(c.created_at)}</td><td>${esc(KIND_LABEL[c.kind] || c.kind)} · ${esc(c.product_name || productOf(c.product)?.name || '-')}${c.child_code ? `<div class="note">파트너 ${esc(c.child_code)} · 결제 ${won(c.base)}원 × ${Number(c.rate)}%</div>` : ''}</td><td><b>${won(c.amount)}원</b></td><td><span class="pill">${COMMISSION_LABEL[c.status] || c.status}</span>${c.status === 'hold' ? `<div class="note">${ymd(c.hold_until)} 확정 예정</div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>
 
-<div class="card"><b>출금 내역</b>${payouts.length ? `<div class="tbl" style="margin-top:10px"><table><thead><tr><th>신청일</th><th>신청 금액</th><th>원천징수</th><th>입금액</th><th>상태</th></tr></thead><tbody>${payouts.map((x) => `<tr><td>${ymd(x.requested_at)}</td><td>${won(x.gross)}원</td><td>${won(x.tax)}원</td><td><b>${won(x.net)}원</b></td><td><span class="pill ${x.status === 'paid' ? 'g' : x.status === 'rejected' ? 'r' : 'o'}">${PAYOUT_LABEL[x.status] || x.status}</span>${x.processed_at ? `<div class="note">${ymd(x.processed_at)}</div>` : ''}${x.memo && x.status !== 'requested' ? `<div class="note">${esc(x.memo)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:10px 0 0">출금 신청 내역이 없어요.</p>'}</div>
+<div class="card"><b>주문 진행</b> <span class="note">상담 접수 → 주문 접수 → 결제 완료 → PRD 접수 → 제작·진행 → 완료. ${s.require_prd ? 'PRD 접수 후 ' : ''}결제일부터 ${s.hold_days}일(환불 기간)이 지나면 커미션 확정</span>
+${orders.length ? `<div class="tbl" style="margin-top:10px"><table><thead><tr><th>주문일</th><th>상품 · 고객</th><th>결제 금액</th><th>진행</th><th>커미션</th></tr></thead><tbody>${orders.map((o) => `<tr><td>${ymd(o.ordered_at)}</td><td><b>${esc(o.product_name || productOf(o.product)?.name || '-')}</b><div class="note">${esc(maskName(o.customer_name))}${o.is_renewal ? ' · 갱신' : ''}</div></td><td>${o.amount ? `${won(o.amount)}원` : `<span class="muted">${o.stage === 'lead' ? '계약 전' : '확인 중'}</span>`}</td><td>${progress(o)}</td><td>${commissionCell(o, s)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:10px 0 0">아직 들어온 주문이 없어요. 위 링크를 소개해 보세요.</p>'}</div>
 
-<details class="card"><summary>등급 안내</summary><div style="margin-top:10px">${gradeTable(grades, p.grade)}<p class="note">등급은 실적과 활동을 보고 애드블스가 올려 드려요. 커미션율은 결제 시점의 등급 기준이에요.</p></div></details>
+<div class="card"><b>출금 내역</b>${payouts.length ? `<div class="tbl" style="margin-top:10px"><table><thead><tr><th>신청일</th><th>신청 금액</th><th>세금</th><th>입금액</th><th>상태</th></tr></thead><tbody>${payouts.map((x) => `<tr><td>${ymd(x.requested_at)}</td><td>${won(x.gross)}원</td><td>${x.tax_type && x.tax_type !== 'individual' ? (x.tax_type === 'exempt' ? '계산서' : '세금계산서') : `${won(x.tax)}원`}</td><td><b>${won(x.net)}원</b></td><td><span class="pill ${x.status === 'paid' ? 'g' : x.status === 'rejected' ? 'r' : 'o'}">${PAYOUT_LABEL[x.status] || x.status}</span>${x.processed_at ? `<div class="note">${ymd(x.processed_at)}</div>` : ''}${x.memo && x.status !== 'requested' ? `<div class="note">${esc(x.memo)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted" style="margin:10px 0 0">출금 신청 내역이 없어요.</p>'}</div>
 
-<details class="card" ${p.bank_account_enc ? '' : 'open'}><summary>계정 설정 · 정산 계좌</summary>
+<details class="card"><summary>등급 안내</summary><div style="margin-top:10px">${gradeTable(grades, p.grade)}<p class="note">확정된 내 주문 실적이 기준을 넘으면 등급이 자동으로 올라가고, 다음 결제부터 새 요율이 적용돼요. 커미션율은 결제 시점의 등급 기준이에요.</p></div></details>
+
+<details class="card" ${p.bank_account_enc ? '' : 'open'}><summary>계정 설정 · 정산 계좌 · 세금</summary>
 <form data-api="${base}/api/account" style="margin-top:12px;max-width:520px">
 <label class="f">휴대폰<input name="phone" value="${esc(p.phone)}" required inputmode="tel" maxlength="20"></label>
 <label class="f">주로 소개할 곳<select name="channel">${CHANNELS.map((c) => `<option${c === p.channel ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
 <label class="f">채널 주소<input name="channel_url" value="${esc(p.channel_url || '')}" maxlength="200"></label>
+<label class="f">세금 처리<select name="tax_type">${Object.entries(TAX_TYPES).map(([k, v]) => `<option value="${k}"${k === taxTypeOf(p) ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select><small>사업자는 원천징수 없이 지급하고, 출금 때 세금계산서(면세사업자는 계산서)를 받아요.</small></label>
+<label class="f">사업자등록번호 (사업자만)<input name="biz_no" value="${esc(p.biz_no || '')}" inputmode="numeric" maxlength="12" placeholder="000-00-00000"></label>
+<label class="f">상호 (사업자만)<input name="biz_name" value="${esc(p.biz_name || '')}" maxlength="40"></label>
 <label class="f">은행<select name="bank_name"><option value="">선택</option>${BANKS.map((b) => `<option${b === p.bank_name ? ' selected' : ''}>${esc(b)}</option>`).join('')}</select></label>
-<label class="f">예금주<input name="bank_holder" value="${esc(p.bank_holder || '')}" maxlength="30"><small>파트너 본인 명의 계좌만 받을 수 있어요.</small></label>
+<label class="f">예금주<input name="bank_holder" value="${esc(p.bank_holder || '')}" maxlength="30"><small>파트너 본인(사업자는 그 사업자) 명의 계좌만 받을 수 있어요.</small></label>
 <label class="f">계좌번호<input name="bank_account" inputmode="numeric" maxlength="30" placeholder="${p.bank_last4 ? `저장됨 ****${esc(p.bank_last4)} (바꿀 때만 입력)` : '숫자만'}"></label>
 <label class="f">새 비밀번호 (바꿀 때만)<input type="password" name="new_pw" minlength="8" maxlength="64" autocomplete="new-password"></label>
 <label class="f">현재 비밀번호 (비밀번호를 바꿀 때)<input type="password" name="cur_pw" maxlength="64" autocomplete="current-password"></label>
@@ -288,18 +333,27 @@ async function apiJoin(env, request, base) {
   if (!CHANNELS.includes(b.channel)) return jsonRes({ error: '주로 소개할 곳을 골라 주세요.' }, 400);
   if (b.agree_terms !== true || b.agree_privacy !== true) return jsonRes({ error: '필수 동의 항목에 체크해 주세요.' }, 400);
   if (await first(env, 'SELECT 1 FROM partners WHERE email = ?', email)) return jsonRes({ error: '이미 가입된 이메일이에요. 로그인해 주세요.' }, 409);
-  const s = await getSettings(env);
-  const grade = Math.min(5, Math.max(1, Number(s.presets[email]) || 1));
+  // 추천인(1단계 위만 기록). 추천 보상은 이 한 단계까지만 계산한다
+  const by = clip(b.by, 10).toLowerCase();
+  let parent = null;
+  if (by) {
+    if (!CODE_RE.test(by)) return jsonRes({ error: '추천인 영업코드를 확인해 주세요(ad로 시작하는 7자리). 없으면 비워 두세요.' }, 400);
+    parent = await first(env, "SELECT id, code, name FROM partners WHERE code = ? AND status = 'active'", by);
+    if (!parent) return jsonRes({ error: '추천인 영업코드를 찾지 못했어요. 없으면 비워 두고 가입하셔도 돼요.' }, 400);
+  }
+  const [s, grades] = await Promise.all([getSettings(env), getGrades(env)]);
+  const preset = Number(s.presets[email]);
+  const grade = grades.some((g) => g.level === preset && g.kind !== 'legacy') ? preset : (grades.find((g) => g.kind === 'auto')?.level || 1);
   const id = uuid();
   const code = await newCode(env);
   const now = nowIso();
   await run(env,
-    `INSERT INTO partners (id, code, email, password_hash, name, phone, channel, channel_url, grade, is_staff, marketing_agree, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO partners (id, code, email, password_hash, name, phone, channel, channel_url, grade, is_staff, marketing_agree, parent_id, grade_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, code, email, await hashPassword(env, pw), name, phone, b.channel, clip(b.channel_url, 200) || null, grade,
-    email.endsWith('@adbles.com') ? 1 : 0, b.marketing === true ? 1 : 0, now, now);
+    email.endsWith('@adbles.com') ? 1 : 0, b.marketing === true ? 1 : 0, parent?.id || null, now, now, now);
   const cookie = await startSession(env, id, base);
-  sendSystemMail(env, { to: ADMIN_MAIL, subject: `[애드블스 파트너] 새 가입: ${name}`, title: '새 파트너가 가입했어요', lines: [`${name} · ${email} · 영업코드 ${code}`, `주로 소개할 곳: ${b.channel}${b.channel_url ? ` (${clip(b.channel_url, 200)})` : ''}`, `시작 등급: ${grade}단계`, '등급·커미션은 그룹웨어 > 관리자 > 파트너 관리에서 바꿀 수 있어요.'], button: { label: '파트너 관리 열기', url: 'https://gw.adbles.com/groupware/admin?section=partners' } }).catch(() => {});
+  sendSystemMail(env, { to: ADMIN_MAIL, subject: `[애드블스 파트너] 새 가입: ${name}`, title: '새 파트너가 가입했어요', lines: [`${name} · ${email} · 영업코드 ${code}`, `주로 소개할 곳: ${b.channel}${b.channel_url ? ` (${clip(b.channel_url, 200)})` : ''}`, `시작 등급: ${gradeName(grade, grades)}`, `추천인: ${parent ? `${parent.name} (${parent.code})` : '없음'}`, '등급·커미션은 그룹웨어 > 관리자 > 파트너 관리에서 바꿀 수 있어요.'], button: { label: '파트너 관리 열기', url: 'https://gw.adbles.com/groupware/admin?section=partners' } }).catch(() => {});
   return jsonRes({ ok: true, next: `${base}/dashboard` }, 200, { 'set-cookie': cookie });
 }
 
@@ -350,8 +404,14 @@ async function apiAccount(env, request, p) {
   const bankName = BANKS.includes(b.bank_name) ? b.bank_name : (b.bank_name ? null : p.bank_name);
   const holder = clip(b.bank_holder, 30);
   const account = clip(b.bank_account, 30).replace(/[^\d]/g, '');
-  const sets = ['phone = ?', 'channel = ?', 'channel_url = ?', 'updated_at = ?'];
-  const args = [phone, channel, clip(b.channel_url, 200) || null, nowIso()];
+  // 세금 처리: 개인(3.3% 원천징수) / 사업자(세금계산서) / 면세사업자(계산서)
+  const taxType = TAX_TYPES[b.tax_type] ? b.tax_type : taxTypeOf(p);
+  const bizDigits = clip(b.biz_no, 14).replace(/\D/g, '');
+  if (taxType !== 'individual' && bizDigits.length !== 10) return jsonRes({ error: '사업자는 사업자등록번호 10자리를 적어 주세요.' }, 400);
+  const bizNo = taxType === 'individual' ? null : `${bizDigits.slice(0, 3)}-${bizDigits.slice(3, 5)}-${bizDigits.slice(5)}`;
+  const bizName = taxType === 'individual' ? null : clip(b.biz_name, 40) || null;
+  const sets = ['phone = ?', 'channel = ?', 'channel_url = ?', 'tax_type = ?', 'biz_no = ?', 'biz_name = ?', 'updated_at = ?'];
+  const args = [phone, channel, clip(b.channel_url, 200) || null, taxType, bizNo, bizName, nowIso()];
   if (bankName !== undefined) { sets.push('bank_name = ?'); args.push(bankName || null); }
   if (holder || b.bank_holder === '') { sets.push('bank_holder = ?'); args.push(holder || null); }
   if (account) {
@@ -374,20 +434,29 @@ async function apiPayout(env, p) {
   await settle(env, { force: true });
   const s = await getSettings(env);
   if (!p.bank_account_enc) return jsonRes({ error: '정산 계좌를 먼저 등록해 주세요.' }, 400);
+  const taxType = taxTypeOf(p);
+  if (taxType !== 'individual' && !p.biz_no) return jsonRes({ error: '계정 설정에서 사업자등록번호를 먼저 적어 주세요.' }, 400);
   if (await first(env, "SELECT 1 FROM partner_payouts WHERE partner_id = ? AND status = 'requested'", p.id)) return jsonRes({ error: '처리 중인 출금 신청이 있어요.' }, 409);
+  // 확정 금액(지급 뒤 환불된 건의 차감 항목 포함)
   const rows = await all(env, "SELECT id, amount FROM partner_commissions WHERE partner_id = ? AND status = 'confirmed'", p.id);
   const gross = rows.reduce((a, r) => a + Number(r.amount || 0), 0);
   if (!gross || gross < s.min_payout) return jsonRes({ error: `확정 금액이 ${won(s.min_payout)}원 이상이면 신청할 수 있어요.` }, 400);
-  const { tax, net } = taxOf(gross, s.tax_rate);
+  const { tax, net } = payoutTax(p, gross, s);
   const id = uuid();
   const now = nowIso();
   const snap = `${p.bank_name || ''} ${p.bank_holder || ''} ****${p.bank_last4 || ''}`.trim();
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO partner_payouts (id, partner_id, gross, tax, net, status, bank_snapshot, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, p.id, gross, tax, net, 'requested', snap, now),
+    env.DB.prepare('INSERT INTO partner_payouts (id, partner_id, gross, tax, net, status, bank_snapshot, tax_type, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(id, p.id, gross, tax, net, 'requested', snap, taxType, now),
     ...rows.map((r) => env.DB.prepare("UPDATE partner_commissions SET status = 'requested', payout_id = ?, updated_at = ? WHERE id = ? AND status = 'confirmed'").bind(id, now, r.id)),
   ]);
-  await sendSystemMail(env, { to: ADMIN_MAIL, subject: `[애드블스 파트너] 출금 신청: ${p.name} ${won(net)}원`, title: '파트너 출금 신청이 들어왔어요', lines: [`${p.name} (${p.code}) · 확정 ${won(gross)}원 − 원천징수 ${won(tax)}원 = 입금 ${won(net)}원`, `계좌: ${snap}`, '그룹웨어 > 관리자 > 파트너 관리 > 출금에서 계좌를 확인하고 이체한 뒤 "지급 완료"를 눌러 주세요.'], button: { label: '출금 처리하기', url: 'https://gw.adbles.com/groupware/admin?section=partners' } }).catch(() => {});
-  return jsonRes({ ok: true, message: `출금 신청했어요. 입금 예정 ${won(net)}원` });
+  const taxLine = taxType === 'individual'
+    ? `${p.name} (${p.code}) · 확정 ${won(gross)}원 − 원천징수 ${won(tax)}원 = 입금 ${won(net)}원`
+    : `${p.name} (${p.code}) · ${TAX_TYPES[taxType]} · ${p.biz_name || ''} ${p.biz_no || ''} · 확정 ${won(gross)}원 전액 입금(원천징수 없음)`;
+  const how = taxType === 'individual'
+    ? '그룹웨어 > 관리자 > 파트너 관리 > 출금에서 계좌를 확인하고 이체한 뒤 "지급 완료"를 눌러 주세요.'
+    : `${taxType === 'exempt' ? '계산서' : '세금계산서'}(품목 '${SERVICE_NAME}')를 받은 뒤 이체하고 "지급 완료"를 눌러 주세요. 금액에 부가세를 포함할지는 계약 기준을 따릅니다.`;
+  await sendSystemMail(env, { to: ADMIN_MAIL, subject: `[애드블스 파트너] 출금 신청: ${p.name} ${won(net)}원`, title: '파트너 출금 신청이 들어왔어요', lines: [taxLine, `계좌: ${snap}`, how], button: { label: '출금 처리하기', url: 'https://gw.adbles.com/groupware/admin?section=partners' } }).catch(() => {});
+  return jsonRes({ ok: true, message: taxType === 'individual' ? `출금 신청했어요. 입금 예정 ${won(net)}원` : `출금 신청했어요. ${taxType === 'exempt' ? '계산서' : '세금계산서'}(품목 '${SERVICE_NAME}', 금액 ${won(gross)}원) 발행을 안내해 드릴게요.` });
 }
 
 /* ---------- 링크 클릭 ---------- */
@@ -419,6 +488,18 @@ export async function handlePartner(request, env, ctx) {
     return jsonRes(await recordWebOrder(env, await request.json().catch(() => ({}))));
   }
 
+  // web.adbles.com 프록시가 알려 주는 상담 신청(맞춤형 상품, 금액은 계약 뒤 관리자가 넣는다)
+  if (path === '/api/hook/lead' && method === 'POST') {
+    if (!env.PARTNER_HOOK_KEY || request.headers.get('x-partner-key') !== env.PARTNER_HOOK_KEY) return jsonRes({ error: 'forbidden' }, 403);
+    const b = await request.json().catch(() => ({}));
+    const res = await recordWebLead(env, b);
+    if (res.ok && res.created) {
+      const mail = sendSystemMail(env, { to: ADMIN_MAIL, subject: `[애드블스 파트너] 상담 신청 접수: ${res.partner.name}`, title: '파트너 링크로 상담 신청이 들어왔어요', lines: [`파트너 ${res.partner.name} (${res.partner.code}) · ${productOf(res.product)?.name || '상담'}`, `web.adbles.com 상담 신청 접수 번호 ${b.lead_id}`, '계약되면 파트너 관리 > 주문에서 금액을 넣고 단계를 "결제 완료"로 바꿔 주세요. 그때 커미션이 계산돼요.'], button: { label: '파트너 관리 열기', url: 'https://gw.adbles.com/groupware/admin?section=partners' } }).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(mail);
+    }
+    return jsonRes(res);
+  }
+
   if (path.startsWith('/api/') && method === 'POST') {
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return jsonRes({ error: '허용되지 않은 요청이에요.' }, 403);
@@ -434,14 +515,14 @@ export async function handlePartner(request, env, ctx) {
   }
   if (method !== 'GET' && method !== 'HEAD') return jsonRes({ error: '없는 경로입니다.' }, 404);
 
-  const r = path.match(/^\/r\/([a-z0-9]+)(?:\/([a-z-]+))?$/i);
+  const r = path.match(/^\/r\/([a-z0-9]+)(?:\/([a-z_-]+))?$/i);
   if (r) return referral(env, request, url, ctx, r[1], r[2] || 'home');
 
   if (onHost && path === '/robots.txt') return new Response(`User-agent: *\nAllow: /$\nAllow: /terms\nDisallow: /\n`, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   const p = await currentPartner(env, request);
   if (path === '/') return landing(env, base, p);
   if (path === '/terms') return terms(base, await getSettings(env));
-  if (path === '/join') return p ? go(`${base}/dashboard`) : joinPage(base);
+  if (path === '/join') return p ? go(`${base}/dashboard`) : joinPage(base, url.searchParams.get('by') || '');
   if (path === '/login') return p ? go(`${base}/dashboard`) : loginPage(base, url.searchParams.get('next') || '');
   if (path === '/forgot') return forgotPage(base);
   if (path === '/reset') return resetPage(base, url.searchParams.get('t') || '');
