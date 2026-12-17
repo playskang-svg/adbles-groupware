@@ -6,6 +6,7 @@ import OrganizationManagementPanel from '../../components/admin/OrganizationMana
 import DashboardWidgetPanel from '../../components/admin/DashboardWidgetPanel.jsx';
 import SystemUsagePanel from '../../components/admin/SystemUsagePanel.jsx';
 import EmployeeProfilePanel from '../../components/admin/EmployeeProfilePanel.jsx';
+import WebmailAccountAdminPanel from '../../components/admin/WebmailAccountAdminPanel.jsx';
 import { EMPTY_DIRECTORY, getAdminOverview } from '../../services/adminOverviewService.js';
 
 const EMPTY_OVERVIEW = { directory: null, usage: null, approval: null, popups: null };
@@ -60,6 +61,7 @@ export default function AdminPage() {
       {section === 'organization' && <OrganizationManagementPanel directory={directory} onReload={load} />}
       {section === 'widgets' && <DashboardWidgetPanel directory={directory} />}
       {section === 'usage' && <SystemUsagePanel usage={overview.usage} loading={loading} onReload={load} />}
+      {section === 'webmail' && <WebmailAccountAdminPanel />}
     </article>
   );
 }

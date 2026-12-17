@@ -9,9 +9,11 @@ import { register as registerAuth } from './routes/auth.js';
 import { register as registerIdentity } from './routes/identity.js';
 import { register as registerBoards } from './routes/boards.js';
 import { register as registerPortal } from './routes/portal.js';
+import { register as registerWebmail } from './routes/webmail.js';
+import { register as registerWebmailAddressbook } from './routes/webmailAddressbook.js';
 
 const router = createRouter();
-[registerAuth, registerIdentity, registerBoards, registerPortal]
+[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook]
   .forEach((register) => register(router));
 
 // rpc 호환 엔드포인트: 프론트의 supabase.rpc(name, params) 가 그대로 여기로 온다.

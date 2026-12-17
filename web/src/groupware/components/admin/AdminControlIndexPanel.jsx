@@ -96,6 +96,7 @@ function buildItems({ directory, usage, approval, popups }) {
     { key: 'organization', title: '조직 기준', section: 'organization', ...organizationItem(directory) },
     { key: 'widgets', title: '대시보드 위젯', section: 'widgets', ...widgetItem(usage) },
     { key: 'usage', title: '사용량·첨부 정리', section: 'usage', ...cleanupItem(usage) },
+    { key: 'webmail', title: '메일 계정 (E-mail)', section: 'webmail', state: '직원별 회사 메일 주소·비밀번호 등록(sk@adbles.com 계정만)', tone: OK },
     { key: 'boards', title: '게시판 구성·권한', to: '/admin/boards', ...boardItem(usage) },
   ];
 }

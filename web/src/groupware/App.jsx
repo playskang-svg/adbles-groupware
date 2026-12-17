@@ -25,6 +25,16 @@ import ProtectedRoute from './routes/ProtectedRoute.jsx';
 const PostWritePage = lazyRoute(() => import('./pages/internal/PostWritePage.jsx'));
 const AdminPage = lazyRoute(() => import('./pages/internal/AdminPage.jsx'));
 const BoardAdminPage = lazyRoute(() => import('./pages/internal/BoardAdminPage.jsx'));
+const WebmailPage = lazyRoute(() => import('./pages/internal/WebmailPage.jsx'));
+const WebmailWindowPage = lazyRoute(() => import('./pages/internal/WebmailWindowPage.jsx'));
+
+function WebmailRoute() {
+  return <LazyBoundary message="이메일을 불러오고 있습니다."><WebmailPage /></LazyBoundary>;
+}
+
+function WebmailWindowRoute() {
+  return <LazyBoundary message="메일을 불러오고 있습니다."><WebmailWindowPage /></LazyBoundary>;
+}
 
 function EditorRoute() {
   return <LazyBoundary message="게시글 편집기를 불러오고 있습니다."><PostWritePage /></LazyBoundary>;
@@ -56,6 +66,8 @@ export default function App() {
           </Route>
 
           <Route element={<ProtectedRoute />}>
+            {/* 메일 새 창: 그룹웨어 상단·메뉴 없이 메일만 */}
+            <Route path="webmail-window" element={<WebmailWindowRoute />} />
             <Route element={<AppShell />}>
               <Route path="dashboard" element={<DashboardPage />} />
               <Route path="profile" element={<MyProfilePage />} />
@@ -67,6 +79,7 @@ export default function App() {
               <Route path="boards/:boardSlug/posts/:postId/edit" element={<EditorRoute />} />
               <Route path="boards/:boardSlug/write" element={<EditorRoute />} />
               <Route path="search" element={<SearchPage />} />
+          <Route path="webmail" element={<WebmailRoute />} />
               <Route element={<AdminRoute />}>
                 <Route path="admin" element={<AdminRoutePage />} />
                 <Route path="admin/boards" element={<BoardAdminRoutePage />} />

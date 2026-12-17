@@ -9,6 +9,7 @@ import EmployeeProfileDialog from '../components/profile/EmployeeProfileDialog.j
 import { searchEmployees } from '../services/directoryService.js';
 import { getRouteTrail, GROUPWARE_NAVIGATION } from '../config/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { WEBMAIL_UNREAD_EVENT, getWebmailUnread, webmailService } from '../services/webmailService.js';
 
 // 왼쪽 사이드바는 없앴다. 메뉴를 세로로 길게 늘어놓는 대신 대시보드의 박스가
 // 이동 경로가 된다. 어디로 갈 수 있는지는 시스템 관리자가 대시보드 구성으로 정한다.
@@ -41,6 +42,7 @@ export default function AppShell() {
           <div className="gw-topbar-tools" aria-label="사용자와 업무 도구">
             <TopSearch />
             <TopClock />
+            <TopMailButton />
             <Link className="gw-site-home-button gw-gw-home-button" to="/dashboard" title="그룹웨어 홈" aria-label="그룹웨어 홈">
               <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11 12 4l9 7" /><path d="M6 10v9h12v-9" /></svg>
               <span className="gw-tool-label">홈</span>
@@ -117,8 +119,8 @@ function TopWeather() {
 // 좁은 화면에서는 입력칸을 접고 돋보기만 남긴다. 누르면 펼쳐지며 커서가
 // 들어간다 — 접힌 채로는 무엇을 하는 버튼인지 알 수 없으니 aria-label 을 둔다.
 // 모바일 주메뉴(햄버거). 좁은 화면(760px 이하)에서는 상단 아이콘을 여기로 모은다(2026-12-07 대표 지시).
-const MENU_ICONS = { dashboard: '🏠', organization: '👥', boards: '📋', admin: '🛡️' };
-const MENU_ORDER = ['dashboard', 'boards', 'organization'];
+const MENU_ICONS = { dashboard: '🏠', organization: '👥', boards: '📋', mail: '📬', admin: '🛡️' };
+const MENU_ORDER = ['dashboard', 'mail', 'boards', 'organization'];
 
 function MobileMenu({ isSuperAdmin }) {
   const location = useLocation();
@@ -346,3 +348,22 @@ function RouteBar() {
   );
 }
 
+
+// 상단 📬: 회사 메일 안 읽은 수. 화면이 열린 동안 1분마다 받은메일함을 확인한다(메일 계정이 연결된 직원만 숫자가 뜬다).
+function TopMailButton() {
+  const [count, setCount] = useState(getWebmailUnread());
+  useEffect(() => {
+    const on = (e) => setCount(typeof e.detail === 'number' ? e.detail : getWebmailUnread());
+    window.addEventListener(WEBMAIL_UNREAD_EVENT, on);
+    const tick = () => { if (document.visibilityState === 'visible') webmailService.check().catch(() => {}); };
+    tick();
+    const timer = window.setInterval(tick, 60000);
+    return () => { window.removeEventListener(WEBMAIL_UNREAD_EVENT, on); window.clearInterval(timer); };
+  }, []);
+  return (
+    <Link className="gw-site-home-button gw-mail-button" to="/webmail" title="이메일" aria-label={count ? `이메일, 안 읽은 메일 ${count}통` : '이메일'}>
+      <span aria-hidden="true">📬</span>
+      {count > 0 && <b className="gw-mail-badge">{count > 99 ? '99+' : count}</b>}
+    </Link>
+  );
+}
