@@ -8917,3 +8917,37 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
 .gw-crm-table th { background: #f3f7f8; color: var(--gw-muted); font-size: 12px; white-space: nowrap; }
 .gw-crm-table td:first-child { font-weight: 700; color: var(--gw-navy-950); }
 .gw-crm-table select, .gw-crm-table input { max-width: 180px; padding: 6px 8px; border: 1px solid var(--gw-border); border-radius: 8px; font: inherit; font-size: 13px; }
+
+/* ---- 명함관리: 내 명함 + 디지털 명함 공유 (BusinessCardPanel, 2026-12-18) ---- */
+.gw-bizcard { margin: 14px 0; padding: 16px 20px 18px; }
+.gw-bizcard-heading { align-items: center; flex-wrap: wrap; }
+.gw-bizcard-heading p { margin: 2px 0 0; color: var(--gw-muted); font-size: 13px; }
+.gw-bizcard-sides { display: inline-flex; border: 1px solid var(--gw-border); border-radius: 999px; padding: 2px; background: var(--gw-background); }
+.gw-bizcard-sides button { border: 0; background: none; padding: 5px 14px; border-radius: 999px; font: inherit; font-size: 13px; color: var(--gw-muted); cursor: pointer; }
+.gw-bizcard-sides button[aria-pressed="true"] { background: var(--gw-navy-950); color: #fff; font-weight: 650; }
+.gw-bizcard-body { display: grid; grid-template-columns: minmax(260px, 440px) 1fr; gap: 22px; align-items: start; }
+.gw-bizcard-image { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 10px; }
+.gw-bizcard-image img { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 8px 24px rgba(9, 23, 41, .18); transition: transform .2s; }
+.gw-bizcard-image:hover img { transform: translateY(-2px); }
+.gw-bizcard-main-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.gw-bizcard-main-actions a { text-decoration: none; }
+.gw-bizcard-side h3 { margin: 16px 0 8px; font-size: 13.5px; color: var(--gw-muted); font-weight: 650; }
+.gw-bizcard-share { display: flex; flex-wrap: wrap; gap: 6px; }
+.gw-bizcard-sh { display: inline-flex; align-items: center; gap: 6px; height: var(--gw-control-h-sm); padding: 0 11px; border: 1px solid var(--gw-border); border-radius: 999px; background: var(--gw-surface); color: var(--gw-text); font: inherit; font-size: 13px; text-decoration: none; cursor: pointer; }
+.gw-bizcard-sh:hover { border-color: var(--gw-blue-600); color: var(--gw-blue-700); }
+.gw-bizcard-sh i { font-style: normal; font-weight: 800; font-size: 12px; min-width: 14px; text-align: center; }
+.gw-bizcard-sh--kakao { background: #fee500; border-color: #f2d900; color: #3a1d1d; }
+.gw-bizcard-sh--kakao:hover { color: #3a1d1d; border-color: #e0c800; }
+.gw-bizcard-sh--facebook i { color: #1877f2; }
+.gw-bizcard-sh--linkedin i { color: #0a66c2; }
+.gw-bizcard-sh--band i { color: #23c35d; }
+.gw-bizcard-sh--line i { color: #06c755; }
+.gw-bizcard-note { margin: 14px 0 0; font-size: 13px; color: var(--gw-muted); }
+.gw-bizcard-note a { color: var(--gw-blue-700); font-weight: 650; }
+.gw-bizcard-url { margin: 6px 0 0; font-size: 12.5px; color: var(--gw-muted); }
+.gw-bizcard-url span { padding: 2px 8px; border-radius: 6px; background: var(--gw-background); font-family: ui-monospace, Consolas, monospace; }
+.gw-bizcard-notice { margin: 8px 0 0; font-size: 13px; color: var(--gw-success); font-weight: 650; }
+@media (max-width: 860px) {
+  .gw-bizcard { padding: 14px 14px 16px; }
+  .gw-bizcard-body { grid-template-columns: 1fr; gap: 14px; }
+}

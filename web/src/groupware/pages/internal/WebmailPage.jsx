@@ -7,6 +7,11 @@ import MailEditor, { toEmailHtml } from '../../components/webmail/MailEditor.jsx
 import MailFrame from '../../components/webmail/MailFrame.jsx';
 import RecipientInput, { isEmail, parseAddresses } from '../../components/webmail/RecipientInput.jsx';
 import AddressBook, { AddressPicker } from '../../components/webmail/AddressBook.jsx';
+import { cardForProfile, cardSignatureHtml } from '../../config/businessCards.js';
+
+// 서명을 따로 저장하지 않은 사람은 명함 그림 서명(누르면 디지털 명함)을 기본으로 쓴다. 명함이 없는 계정은 빈 서명.
+const cardSignatureFor = (profile) => { const card = cardForProfile(profile); return card ? cardSignatureHtml(card) : ''; };
+export const effectiveSignature = (status, profile) => status?.signature || cardSignatureFor(profile);
 
 // E-mail: 회사 메일(mail.adbles.com)을 그룹웨어 안에서. 왼쪽 메일함 · 가운데 목록 · 오른쪽 읽기(넓은 화면 3단).
 // 주소: /webmail?folder=INBOX&page=1&filter=unseen&q=…&uid=123   쓰기: &compose=new|reply|replyall|forward|draft&src=<uid>&to=<주소>
@@ -117,7 +122,12 @@ function LinkGate({ status }) {
 
 // ---------------------------------------------------------------- 설정
 function SettingsDialog({ status, onClose, onSaved }) {
-  const [signature, setSignature] = useState(status.signature || '');
+  const { profile } = useAuth();
+  const cardSig = cardSignatureFor(profile);
+  const [signature, setSignature] = useState(effectiveSignature(status, profile));
+  const [editorKey, setEditorKey] = useState(0);
+  const [editorHtml, setEditorHtml] = useState(effectiveSignature(status, profile) || '<p></p>');
+  const applyCardSignature = () => { setSignature(cardSig); setEditorHtml(cardSig); setEditorKey((k) => k + 1); };
   const [notifyOn, setNotifyOn] = useState(status.notify);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -133,7 +143,13 @@ function SettingsDialog({ status, onClose, onSaved }) {
         <section>
           <h3>서명</h3>
           <p className="gw-wm-help">새 메일·답장 본문 아래에 자동으로 들어갑니다.</p>
-          <MailEditor initialHtml={status.signature || '<p></p>'} onChange={setSignature} minHeight={140} compact />
+          {cardSig && (
+            <p className="gw-wm-help">
+              <button type="button" className="gw-secondary-button" onClick={applyCardSignature}>명함 그림 서명 넣기</button>
+              {' '}내 명함 그림이 들어가고, 받는 사람이 그림을 누르면 디지털 명함이 열립니다.
+            </p>
+          )}
+          <MailEditor key={editorKey} initialHtml={editorHtml} onChange={setSignature} minHeight={140} compact />
         </section>
         <section>
           <label className="gw-wm-check"><input type="checkbox" checked={notifyOn} onChange={(e) => setNotifyOn(e.target.checked)} /> 새 메일이 오면 알림(상단 알림 + 화면 가운데 미니팝업)</label>
@@ -568,7 +584,8 @@ export function Compose({ mode, srcFolder, srcUid, presetTo, status, roles, onDo
   const fileRef = useRef(null);
   const dirty = useRef(false);
 
-  const signature = status.signature ? `<p></p><p>--</p>${status.signature}` : '';
+  const baseSignature = effectiveSignature(status, profile);
+  const signature = baseSignature ? `<p></p><p>--</p>${baseSignature}` : '';
   const myAddr = status.email.toLowerCase();
 
   useEffect(() => {
@@ -775,7 +792,7 @@ export default function WebmailPage() {
   const [boxes, setBoxes] = useState(null);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState(() => params.get('settings') === '1');
   const [reloadKey, setReloadKey] = useState(0);
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('gw.webmail.side') === 'collapsed'; } catch { return false; } });
   const toggleSide = () => setCollapsed((v) => { try { localStorage.setItem('gw.webmail.side', v ? 'open' : 'collapsed'); } catch { /* 무시 */ } return !v; });

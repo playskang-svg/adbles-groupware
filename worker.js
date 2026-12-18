@@ -8,6 +8,7 @@ import { runBoardAttachmentCleanup } from './api/lib/boardFiles.js';
 import { handlePartner, isPartnerHost } from './api/partner/portal.js';
 import { settle } from './api/partner/core.js';
 import { purgeOldChat } from './api/lib/chatFiles.js';
+import { handleCard, isCardPath } from './api/cards.js';
 
 // 그룹톡 실시간 허브(접속자·새 메시지 푸시). wrangler.jsonc durable_objects 와 짝이다.
 export { PresenceHub } from './api/do/presence-hub.js';
@@ -42,6 +43,9 @@ export default {
 
     if (pathname.startsWith('/api/gw/')) return handleApi(request, env, ctx);
     if (isPartnerHost(url.hostname) || pathname === '/partner' || pathname.startsWith('/partner/')) return handlePartner(request, env, ctx);
+
+    // 디지털 명함(공개, 로그인 없이). 그림은 /cards/*.png 정적 파일.
+    if (isCardPath(pathname)) return withHeaders(handleCard(request, url), pathname);
 
     if (pathname === '/' || pathname === '/groupware') {
       return Response.redirect(new URL('/groupware/login', url).toString(), 302);

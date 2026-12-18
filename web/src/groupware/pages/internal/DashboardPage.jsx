@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { getMyDashboardWidgets, setDashboardPreference } from '../../services/dashboardService.js';
 import { BOARD_CATALOG_CHANGED_EVENT, getAlbumHighlights, getBoardPosts, getRecentBoardPosts, getVisibleBoards, resolvePostThumbnail } from '../../services/boardService.js';
 import ProfileCard from '../../components/profile/ProfileCard.jsx';
+import BusinessCardPanel from '../../components/profile/BusinessCardPanel.jsx';
 import BoardCardArt, { boardCardKind } from '../../components/BoardCardArt.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { youTubeThumbnail } from '../../components/editor/YouTubeEmbed.js';
@@ -347,6 +348,7 @@ export default function DashboardPage() {
     <article className="gw-page gw-dashboard-page" aria-label="대시보드">
       <DashboardQuickBar />
       <ProfileCard />
+      <BusinessCardPanel />
 
       <div className="gw-panel gw-panel--feeds">
         <PostLines title="공지사항" posts={notices} to={`/boards/${NOTICE_SLUG}`} emptyText="등록된 공지가 없습니다." />
