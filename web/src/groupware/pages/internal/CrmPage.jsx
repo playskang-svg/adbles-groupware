@@ -91,8 +91,13 @@ const CRM_CSS = `
 .gw-crm-tools input[type=search]{min-width:200px;flex:1}
 .gw-crm-tools input,.gw-crm-tools select{padding:7px 9px;border:1px solid #c9d1dd;border-radius:8px;font:inherit}
 .gw-crm-tablewrap{overflow-x:auto}
-.gw-crm-table th.gw-crm-manage,.gw-crm-table td.gw-crm-manage{position:sticky;left:0;background:#fff;z-index:2;white-space:nowrap;box-shadow:2px 0 4px rgba(0,0,0,.06)}
-.gw-crm-table td.gw-crm-manage button{margin-right:4px;padding:4px 8px}
+.gw-crm-table th.gw-crm-check,.gw-crm-table td.gw-crm-check{position:sticky;left:0;background:#fff;z-index:2;text-align:center;width:38px;box-shadow:2px 0 4px rgba(0,0,0,.06)}
+.gw-crm-table tbody tr{cursor:pointer}
+.gw-crm-table tbody tr.is-selected td{background:#e8f0fe}
+.gw-crm-table tbody tr.is-selected td.gw-crm-check{background:#e8f0fe}
+.gw-crm-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;padding:8px 10px;border:1px solid #d9dee6;border-radius:10px;background:#fbfcfe}
+.gw-crm-actions .gw-crm-selected{color:#374151;font-size:13px;margin-right:4px}
+.gw-crm-actions button:disabled{opacity:.45;cursor:not-allowed}
 .gw-crm-detail{border:1px solid #d9dee6;border-radius:12px;padding:14px;margin:0 0 12px;background:#fbfcfe}
 .gw-crm-detail h2{margin:0 0 8px;font-size:18px}
 .gw-crm-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 14px;margin-bottom:10px}
@@ -116,6 +121,7 @@ export default function CrmPage() {
   const [ownerFilter, setOwnerFilter] = useState('');
   const [dueFilter, setDueFilter] = useState(''); // '' | overdue | today | week
   const [sort, setSort] = useState('due'); // due | recent | name
+  const [selectedId, setSelectedId] = useState('');
 
   const load = useCallback(() => {
     setError('');
@@ -128,6 +134,7 @@ export default function CrmPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { setSelectedId(''); }, [tab]);
 
   const rowsOf = (key) => data?.[key]?.rows || [];
   const schemaOf = (key) => data?.[key]?.schema || [];
@@ -245,6 +252,7 @@ export default function CrmPage() {
     try {
       await crmService.remove(key, row.id);
       if (detailId === row.id) setDetailId('');
+      if (selectedId === row.id) setSelectedId('');
       if (form?.id === row.id) setForm(null);
       setNotice('삭제했습니다.');
       load();
@@ -283,6 +291,11 @@ export default function CrmPage() {
     });
     return list;
   }, [data, tab, search, stageFilter, ownerFilter, dueFilter, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selectedRow = filtered.find((r) => r.id === selectedId) || null;
+  useEffect(() => {
+    if (selectedId && data && !filtered.some((r) => r.id === selectedId)) setSelectedId('');
+  }, [filtered, selectedId, data]);
 
   const exportCsv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -369,9 +382,6 @@ export default function CrmPage() {
           <h1>영업 CRM</h1>
           <p>업체·진행 기록·계약을 그룹웨어에서 관리합니다.</p>
         </div>
-        <button type="button" className="gw-primary-button" onClick={() => openForm(tab)}>
-          {tab === 'targets' ? '업체 추가' : tab === 'records' ? '진행 기록 추가' : '계약 추가'}
-        </button>
       </header>
 
       {data && (
@@ -433,6 +443,23 @@ export default function CrmPage() {
         <span>{filtered.length}건</span>
       </div>
 
+      <div className="gw-crm-actions" role="toolbar" aria-label="선택 항목 작업">
+        <span className="gw-crm-selected">
+          {selectedRow ? `선택: ${rowTitle(tab, selectedRow)}` : '행을 선택하세요'}
+        </span>
+        <button type="button" className="gw-primary-button" onClick={() => openForm(tab)}>
+          {tab === 'targets' ? '업체 추가' : tab === 'records' ? '진행 기록 추가' : '계약 추가'}
+        </button>
+        {tab === 'targets' && (
+          <>
+            <button type="button" className="gw-secondary-button" disabled={!selectedRow} onClick={() => selectedRow && setDetailId(detailId === selectedRow.id ? '' : selectedRow.id)}>상세</button>
+            <button type="button" className="gw-secondary-button" disabled={!selectedRow} onClick={() => selectedRow && openForm('records', null, relationPreset('records', selectedRow.id), true)}>기록</button>
+          </>
+        )}
+        <button type="button" className="gw-secondary-button" disabled={!selectedRow || savingId === selectedRow?.id} onClick={() => selectedRow && openForm(tab, selectedRow)}>수정</button>
+        <button type="button" className="gw-secondary-button" disabled={!selectedRow || savingId === selectedRow?.id} onClick={() => selectedRow && remove(tab, selectedRow)}>삭제</button>
+      </div>
+
       {notice && <div className="gw-notice" role="status">{notice}</div>}
       {error && <div className="gw-notice gw-notice--warning" role="alert">{error}</div>}
 
@@ -491,22 +518,34 @@ export default function CrmPage() {
       <div className="gw-crm-tablewrap">
         <table className="gw-crm-table">
           <thead>
-            <tr><th className="gw-crm-manage">관리</th>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
+            <tr><th className="gw-crm-check" aria-label="선택"></th>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
           </thead>
           <tbody>
             {!data && <tr><td colSpan={columns.length + 1}>불러오는 중…</td></tr>}
             {data && filtered.length === 0 && <tr><td colSpan={columns.length + 1}>조건에 맞는 내용이 없습니다.</td></tr>}
             {filtered.map((row) => (
-              <tr key={row.id}>
-                <td className="gw-crm-manage">
-                  {tab === 'targets' && (
-                    <>
-                      <button type="button" className="gw-secondary-button" onClick={() => setDetailId(detailId === row.id ? '' : row.id)}>상세</button>
-                      <button type="button" className="gw-secondary-button" onClick={() => openForm('records', null, relationPreset('records', row.id), true)}>기록</button>
-                    </>
-                  )}
-                  <button type="button" className="gw-secondary-button" disabled={savingId === row.id} onClick={() => openForm(tab, row)}>수정</button>
-                  <button type="button" className="gw-secondary-button" disabled={savingId === row.id} onClick={() => remove(tab, row)}>삭제</button>
+              <tr
+                key={row.id}
+                className={selectedId === row.id ? 'is-selected' : undefined}
+                aria-selected={selectedId === row.id}
+                onClick={(e) => {
+                  if (e.target.closest('input, select, a, button, textarea')) return;
+                  setSelectedId(selectedId === row.id ? '' : row.id);
+                }}
+                onDoubleClick={(e) => {
+                  if (e.target.closest('input, select, a, button, textarea')) return;
+                  setSelectedId(row.id);
+                  if (tab === 'targets') setDetailId(row.id);
+                  else openForm(tab, row);
+                }}
+              >
+                <td className="gw-crm-check">
+                  <input
+                    type="checkbox"
+                    checked={selectedId === row.id}
+                    aria-label={`${rowTitle(tab, row)} 선택`}
+                    onChange={() => setSelectedId(selectedId === row.id ? '' : row.id)}
+                  />
                 </td>
                 {columns.map((col) => <td key={col}>{renderCell(row, col)}</td>)}
               </tr>
