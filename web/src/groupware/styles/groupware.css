@@ -8843,22 +8843,24 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
   padding: 10px; border: 1px solid var(--gw-border); border-radius: 14px; background: var(--gw-surface);
   box-shadow: 0 14px 32px rgba(32, 61, 75, .16);
 }
-.gw-toppresence-head { margin: 2px 4px 8px; font-size: 13px; font-weight: 800; color: var(--gw-navy-950); }
+.gw-toppresence-head { margin: 2px 4px 2px; font-size: 13px; font-weight: 800; color: var(--gw-navy-950); }
+.gw-toppresence-hint { margin: 0 4px 8px; color: var(--gw-muted); font-size: 11.5px; }
 .gw-toppresence-empty { margin: 4px; color: var(--gw-muted); font-size: 12.5px; }
 .gw-toppresence-panel ul { display: grid; gap: 2px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.gw-toppresence-panel li > button {
-  display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px; border: 0; border-radius: 10px;
+.gw-toppresence-panel li { display: flex; align-items: center; gap: 4px; }
+.gw-toppresence-person {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 8px; border: 0; border-radius: 10px;
   background: none; color: var(--gw-navy-950); font-size: 13.5px; text-align: left; cursor: pointer; word-break: keep-all;
 }
-.gw-toppresence-panel li > button:hover:not(:disabled) { background: #f3fafa; }
-.gw-toppresence-panel li > button:disabled { cursor: default; opacity: .75; }
+.gw-toppresence-person:hover:not(:disabled) { background: #f3fafa; }
+.gw-toppresence-person:disabled { cursor: default; opacity: .75; }
 .gw-toppresence-panel li small { margin-left: auto; color: var(--gw-muted); font-size: 11.5px; white-space: nowrap; }
-.gw-toppresence-actions { display: flex; gap: 6px; padding: 2px 8px 8px 23px; }
-.gw-toppresence-actions button {
-  padding: 5px 12px; border: 1px solid var(--gw-border); border-radius: 999px; background: #fff;
-  color: var(--gw-blue-600); font-size: 12.5px; font-weight: 700; cursor: pointer;
+.gw-toppresence-talk { flex: none; color: var(--gw-blue-600); font-size: 12px; font-weight: 800; white-space: nowrap; }
+.gw-toppresence-letter {
+  flex: none; padding: 5px 10px; border: 1px solid var(--gw-border); border-radius: 999px; background: #fff;
+  color: var(--gw-blue-600); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
 }
-.gw-toppresence-actions button:hover { background: #f3fafa; }
+.gw-toppresence-letter:hover { background: #f3fafa; }
 @media (max-width: 900px) { .gw-toppresence { display: none; } }
 
 /* ── 사내레터 ──────────────────────────────────────────────────── */

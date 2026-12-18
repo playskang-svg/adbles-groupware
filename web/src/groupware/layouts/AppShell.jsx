@@ -204,7 +204,6 @@ function TopSearch() {
   const [term, setTerm] = useState('');
   const [people, setPeople] = useState([]);
   const [listOpen, setListOpen] = useState(false);
-  const [picked, setPicked] = useState(null);
   const inputRef = useRef(null);
   const formRef = useRef(null);
 
@@ -415,13 +414,13 @@ function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
 }
 
 
-// 현재 접속자: 재경처럼 지금 접속 중인 직원을 상단에 보여 주고, 골라서 그룹톡·사내레터로 바로 이어 준다.
+// 현재 접속자: 재경처럼 지금 접속 중인 직원을 상단에 보여 주고, 이름을 누르면 바로 그 사람과의 1:1 그룹톡 대화가 열린다.
+// 사내레터는 이름 옆 작은 버튼으로 보낸다.
 // 명단은 실시간 소켓(PresenceHub)이 알려 주고, 열 때와 30초마다 다시 확인한다.
 function TopPresence() {
   const navigate = useNavigate();
   const [people, setPeople] = useState([]);
   const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState(null);
   const rootRef = useRef(null);
 
   useEffect(() => {
@@ -435,14 +434,14 @@ function TopPresence() {
   useEffect(() => {
     if (!open) return undefined;
     getOnlineProfiles().then(setPeople).catch(() => {});
-    const onDown = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) { setOpen(false); setPicked(null); } };
-    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); setPicked(null); } };
+    const onDown = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) { setOpen(false); } };
+    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); } };
     document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
   }, [open]);
 
-  const go = (path) => { setOpen(false); setPicked(null); navigate(path); };
+  const go = (path) => { setOpen(false); navigate(path); };
 
   return (
     <div className="gw-toppresence" ref={rootRef}>
@@ -456,24 +455,29 @@ function TopPresence() {
       {open && (
         <div className="gw-toppresence-panel" role="menu" aria-label="현재 접속자">
           <p className="gw-toppresence-head">현재 접속자 {people.length}명</p>
+          <p className="gw-toppresence-hint">이름을 누르면 그룹톡 대화가 열립니다.</p>
           {people.length === 0 && <p className="gw-toppresence-empty">접속 중인 직원이 없습니다.</p>}
           <ul>
             {people.map((person) => (
               <li key={person.profile_id} className={person.is_me ? 'is-me' : undefined}>
                 <button
-                  type="button" disabled={person.is_me}
-                  aria-pressed={picked?.profile_id === person.profile_id}
-                  onClick={() => setPicked(picked?.profile_id === person.profile_id ? null : person)}
+                  type="button" disabled={person.is_me} className="gw-toppresence-person"
+                  title={person.is_me ? undefined : `${person.display_name}님과 그룹톡 대화하기`}
+                  aria-label={person.is_me ? `${person.display_name} (나)` : `${person.display_name}님과 그룹톡 대화하기`}
+                  onClick={() => go(`/talk?with=${encodeURIComponent(person.profile_id)}`)}
                 >
                   <span className="gw-online-peek-dot" aria-hidden="true" />
                   <strong>{person.display_name}{person.is_me ? ' (나)' : ''}</strong>
                   {person.department_name && <small>{person.department_name}</small>}
+                  {!person.is_me && <span className="gw-toppresence-talk">대화하기</span>}
                 </button>
-                {picked?.profile_id === person.profile_id && (
-                  <span className="gw-toppresence-actions">
-                    <button type="button" onClick={() => go(`/talk?with=${encodeURIComponent(person.profile_id)}`)}>그룹톡</button>
-                    <button type="button" onClick={() => go(`/letters?to=${encodeURIComponent(person.profile_id)}&name=${encodeURIComponent(person.display_name)}`)}>사내레터</button>
-                  </span>
+                {!person.is_me && (
+                  <button
+                    type="button" className="gw-toppresence-letter"
+                    title={`${person.display_name}님에게 사내레터 보내기`}
+                    aria-label={`${person.display_name}님에게 사내레터 보내기`}
+                    onClick={() => go(`/letters?to=${encodeURIComponent(person.profile_id)}&name=${encodeURIComponent(person.display_name)}`)}
+                  >레터</button>
                 )}
               </li>
             ))}
