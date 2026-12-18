@@ -8900,3 +8900,8 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
 .gw-letter-open header h2 { margin: 0 0 4px; font-size: 19px; color: var(--gw-navy-950); word-break: keep-all; }
 .gw-letter-open header p { margin: 0; color: var(--gw-muted); font-size: 13px; }
 .gw-letter-body { padding: 14px 0; border-top: 1px solid var(--gw-border); font-size: 15px; line-height: 1.75; white-space: pre-wrap; word-break: keep-all; overflow-wrap: anywhere; }
+
+/* ── 영업 CRM(노션 임베드) ─────────────────────────────────────── */
+.gw-crm-page { display: grid; gap: 12px; align-content: start; }
+.gw-crm-frame { width: 100%; height: calc(100vh - 220px); min-height: 480px; border: 1px solid var(--gw-border); border-radius: 16px; background: #fff; }
+.gw-crm-note { margin: 0; color: var(--gw-muted); font-size: 12.5px; line-height: 1.6; word-break: keep-all; }

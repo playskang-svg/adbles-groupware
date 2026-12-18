@@ -11,7 +11,6 @@ import { getRouteTrail, GROUPWARE_NAVIGATION } from '../config/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLetterUnread, usePollWebmail, useTalkUnread, useWebmailUnread } from '../context/ChatLauncherContext.jsx';
 import { getOnlineProfiles } from '../services/presenceService.js';
-import { CRM_URL } from '../config/quickLinks.js';
 
 // 왼쪽 사이드바는 없앴다. 메뉴를 세로로 길게 늘어놓는 대신 대시보드의 박스가
 // 이동 경로가 된다. 어디로 갈 수 있는지는 시스템 관리자가 대시보드 구성으로 정한다.
@@ -178,7 +177,7 @@ function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0, letter = 0 }) {
                   </Link>
                 );
               })}
-              <a href={CRM_URL} target="_blank" rel="noopener noreferrer" aria-label="영업 CRM, 노션 새 창"><CommIcon kind="crm" />CRM</a>
+              <Link to="/crm" aria-label="영업 CRM"><CommIcon kind="crm" />CRM</Link>
             </div>
             <ul className="gw-mnav-list">
               {items.map((item) => {
@@ -406,10 +405,10 @@ function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
       })}
       {/* 휴대폰 상단은 자리가 좁어 CRM 은 메뉴와 대시보드 바로가기에만 둔다 */}
       {where === 'desk' && (
-        <a href={CRM_URL} target="_blank" rel="noopener noreferrer" className="gw-topcomm-crm" title="영업 CRM (노션, 새 창)" aria-label="영업 CRM, 노션 새 창">
+        <Link to="/crm" className="gw-topcomm-crm" title="영업 CRM" aria-label="영업 CRM">
           <CommIcon kind="crm" />
           <span className="gw-topcomm-label">CRM</span>
-        </a>
+        </Link>
       )}
     </nav>
   );
