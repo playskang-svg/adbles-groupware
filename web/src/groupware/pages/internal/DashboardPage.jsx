@@ -28,7 +28,7 @@ function DashboardQuickBar() {
       <div className="gw-quickbar">
         <Link className="gw-quick gw-quick--mail" to="/webmail" aria-label={mail > 0 ? `메일, 안 읽은 메일 ${mail}통` : '메일'}>
           <span className="gw-quick-icon"><QuickIcon kind="mail" /></span>
-          <span className="gw-quick-text"><strong>메일</strong><small>{mail > 0 ? `안 읽은 메일 ${mail}통` : '개인메일 · 영업메일'}</small></span>
+          <span className="gw-quick-text"><strong>메일</strong><small>{mail > 0 ? `안 읽은 메일 ${mail}통` : '개인메일 · 공용메일'}</small></span>
           {badge(mail)}
         </Link>
         <Link className="gw-quick gw-quick--talk" to="/talk" aria-label={talk > 0 ? `그룹톡, 안 읽은 메시지 ${talk}개` : '그룹톡'}>
