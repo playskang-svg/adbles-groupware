@@ -875,10 +875,10 @@ export default function WebmailPage() {
   const shared = status?.shared || [];
   const boxSwitch = shared.length > 0 && (
     <div className="gw-wm-boxswitch" role="tablist" aria-label="메일함 전환">
-      <button type="button" role="tab" aria-selected={!mbox} className={!mbox ? 'is-on' : ''} onClick={() => switchBox('')} title="내 개인메일">👤<span className="gw-wm-side-label"> 개인메일</span></button>
+      <button type="button" role="tab" aria-selected={!mbox} className={!mbox ? 'is-on' : ''} onClick={() => switchBox('')} title="내 개인메일">👤<span className="gw-wm-side-label"> 개인</span></button>
       {shared.map((b) => (
         <button key={b.id} type="button" role="tab" aria-selected={mbox === b.id} className={`is-shared${mbox === b.id ? ' is-on' : ''}`} onClick={() => switchBox(b.id)} title={`${b.label || b.id} (${b.email})`}>
-          💼<span className="gw-wm-side-label"> {b.label || '공용메일'}</span>{b.unseen > 0 && <span className="gw-wm-count">{b.unseen > 99 ? '99+' : b.unseen}</span>}
+          💼<span className="gw-wm-side-label"> {(b.label || '공용').replace(/메일$/, '')}</span>{b.unseen > 0 && <span className="gw-wm-count">{b.unseen > 99 ? '99+' : b.unseen}</span>}
         </button>
       ))}
     </div>

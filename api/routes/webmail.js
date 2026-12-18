@@ -323,13 +323,29 @@ export function register(router) {
     return { ok: true };
   });
 
+  // 상단 배지용 확인: 개인메일 + 내가 볼 수 있는 공용 메일함(영업메일)의 안 읽은 수를 합쳐 돌려준다.
   router.add('POST', `${P}/check`, async (ctx) => {
     const { user } = await requireMember(ctx);
-    const row = await loadRow(ctx, user);
-    if (!row || row.status !== 'ok') return { linked: false, unseen: 0, fresh: 0 };
     const body = await ctx.body();
-    try { return { linked: true, ...(await checkNew(ctx, row, { force: !!body.force })) }; }
-    catch (e) { if (e?.code === 'webmail_relink') return { linked: false, relink: true, unseen: 0, fresh: 0 }; throw e; }
+    const personal = await first(ctx.env, 'SELECT * FROM webmail_accounts WHERE user_id=?', user.id);
+    const shared = await all(ctx.env, `SELECT s.* FROM webmail_shared s
+      JOIN webmail_shared_members m ON m.box_id=s.user_id WHERE m.user_id=? AND s.status='ok'`, user.id).catch(() => []);
+    const rows = [
+      ...(personal?.status === 'ok' ? [personal] : []),
+      ...shared.map((r) => ({ ...r, _shared: true })),
+    ];
+    if (!rows.length) return { linked: false, unseen: 0, fresh: 0 };
+    let unseen = 0; let fresh = 0; let relink = false;
+    for (const row of rows) {
+      try {
+        const r = await checkNew(ctx, row, { force: !!body.force });
+        unseen += r.unseen || 0; fresh += r.fresh || 0;
+      } catch (e) {
+        if (e?.code === 'webmail_relink') { relink = true; unseen += row.unseen || 0; }
+        else throw e;
+      }
+    }
+    return { linked: true, unseen, fresh, ...(relink ? { relink: true } : {}) };
   });
 
   router.add('GET', `${P}/folders`, async (ctx) => {

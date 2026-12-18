@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from './AuthContext.jsx';
 import { TALK_UNREAD_CHANGED_EVENT, chatService } from '../services/chatService.js';
 import { WEBMAIL_UNREAD_EVENT, getWebmailUnread, webmailService } from '../services/webmailService.js';
+import { LETTER_UNREAD_CHANGED_EVENT, letterService } from '../services/letterService.js';
 
 // E-mail 받은메일함(내 개인메일) 안 읽은 수. 상단 버튼이 화면이 보이는 동안 1분마다 확인한다(usePollWebmail).
 export function useWebmailUnread() {
@@ -72,6 +73,23 @@ export function useTalkUnread() {
     // 소켓이 끊겨 있던 동안 온 메시지도 세도록 2분마다 한 번 더 센다.
     const timer = window.setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 120000);
     return () => { alive = false; channel?.unsubscribe?.(); window.removeEventListener(TALK_UNREAD_CHANGED_EVENT, refresh); window.clearInterval(timer); };
+  }, [status, user?.id]);
+  return count;
+}
+
+// 사내레터 안 읽은 수. 새 레터가 오거나 읽으면 다시 세고, 소켓이 끊긴 동안 온 것도 세도록 2분마다 한 번 더 센다.
+export function useLetterUnread() {
+  const { user, status } = useAuth();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (status !== 'approved' || !user?.id) return undefined;
+    let alive = true;
+    const refresh = () => letterService.unreadTotal().then((n) => { if (alive) setCount(n); }).catch(() => {});
+    refresh();
+    const channel = letterService.subscribe(user.id, refresh);
+    window.addEventListener(LETTER_UNREAD_CHANGED_EVENT, refresh);
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 120000);
+    return () => { alive = false; channel?.unsubscribe?.(); window.removeEventListener(LETTER_UNREAD_CHANGED_EVENT, refresh); window.clearInterval(timer); };
   }, [status, user?.id]);
   return count;
 }

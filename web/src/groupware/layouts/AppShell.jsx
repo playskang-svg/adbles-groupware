@@ -9,7 +9,8 @@ import EmployeeProfileDialog from '../components/profile/EmployeeProfileDialog.j
 import { searchEmployees } from '../services/directoryService.js';
 import { getRouteTrail, GROUPWARE_NAVIGATION } from '../config/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { usePollWebmail, useTalkUnread, useWebmailUnread } from '../context/ChatLauncherContext.jsx';
+import { useLetterUnread, usePollWebmail, useTalkUnread, useWebmailUnread } from '../context/ChatLauncherContext.jsx';
+import { getOnlineProfiles } from '../services/presenceService.js';
 import { CRM_URL } from '../config/quickLinks.js';
 
 // 왼쪽 사이드바는 없앴다. 메뉴를 세로로 길게 늘어놓는 대신 대시보드의 박스가
@@ -29,6 +30,7 @@ export default function AppShell() {
   usePollWebmail();
   const webmailUnread = useWebmailUnread();
   const talkUnread = useTalkUnread();
+  const letterUnread = useLetterUnread();
 
 
 
@@ -44,9 +46,10 @@ export default function AppShell() {
             {/* 그룹웨어 홈은 오른쪽 집 모양 단추가 맡는다(로고 옆 모니터 단추는 모바일에서 무엇인지 알 수 없어 뻐다, 2026-12-07). */}
           </div>
           <TopWeather />
-          <TopComm where="desk" webmail={webmailUnread} talk={talkUnread} />
+          <TopComm where="desk" webmail={webmailUnread} talk={talkUnread} letter={letterUnread} />
+          <TopPresence />
           <div className="gw-topbar-tools" aria-label="사용자와 업무 도구">
-            <TopComm where="mobile" webmail={webmailUnread} talk={talkUnread} />
+            <TopComm where="mobile" webmail={webmailUnread} talk={talkUnread} letter={letterUnread} />
             <TopSearch />
             <TopClock />
             <Link className="gw-site-home-button gw-gw-home-button" to="/dashboard" title="그룹웨어 홈" aria-label="그룹웨어 홈">
@@ -64,7 +67,7 @@ export default function AppShell() {
               </Link>
             )}
             <UserAccountMenu onSignOutError={setSignOutError} />
-            <MobileMenu isSuperAdmin={isSuperAdmin} webmail={webmailUnread} talk={talkUnread} />
+            <MobileMenu isSuperAdmin={isSuperAdmin} webmail={webmailUnread} talk={talkUnread} letter={letterUnread} />
           </div>
         </header>
         <main className="gw-content" id="groupware-content" tabIndex="-1">
@@ -129,7 +132,7 @@ const MENU_ICONS = { dashboard: '🏠', organization: '👥', boards: '📋', ad
 // 이메일·그룹톡은 메뉴 맨 위 소통 칸(gw-mnav-comm)에 따로 둔다.
 const MENU_ORDER = ['dashboard', 'boards', 'organization'];
 
-function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0 }) {
+function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0, letter = 0 }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -153,7 +156,7 @@ function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0 }) {
     <>
       <button type="button" className="gw-mnav-toggle" onClick={() => setOpen(true)} aria-label="전체 메뉴 열기" aria-expanded={open} aria-controls="gw-mnav">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-        {(webmail + talk) > 0 && <span className="gw-mnav-dot" aria-hidden="true" />}
+        {(webmail + talk + letter) > 0 && <span className="gw-mnav-dot" aria-hidden="true" />}
       </button>
       {open && createPortal(
         <div className="gw-mnav" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
@@ -168,7 +171,7 @@ function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0 }) {
             </form>
             <div className="gw-mnav-comm">
               {COMM_ITEMS.map(([to, kind, text]) => {
-                const n = kind === 'mail' ? webmail : talk;
+                const n = kind === 'mail' ? webmail : kind === 'letter' ? letter : talk;
                 return (
                   <Link key={to} to={to} className={location.pathname.startsWith(to) ? 'is-active' : undefined}>
                     <CommIcon kind={kind} />{text}{n > 0 && <b>{n > 99 ? '99+' : n}</b>}
@@ -370,11 +373,14 @@ function RouteBar() {
 
 // 상단 맨 위 소통 바로가기: 이메일·그룹톡(2026-12-18 대표 지시). 글자가 있는 버튼이라 무엇인지 바로 보이고,
 // 안 읽은 메일·메시지 수를 빨간 숫자로 보여 준다. 데스크탑은 날씨 옆, 좁은 화면은 오른쪽 도구 줄 맨 앞.
-const COMM_ITEMS = [['/webmail', 'mail', '이메일'], ['/talk', 'talk', '그룹톡']];
+const COMM_ITEMS = [['/webmail', 'mail', '이메일'], ['/talk', 'talk', '그룹톡'], ['/letters', 'letter', '사내레터']];
 
 function CommIcon({ kind }) {
   if (kind === 'crm') {
     return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5" /><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7" /><path d="M3 12.5h18" /><path d="M11 12.5v1.5h2v-1.5" /></svg>;
+  }
+  if (kind === 'letter') {
+    return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5Z" /><path d="M4 8l8 5 8-5" /><path d="M12 13v6" /></svg>;
   }
   if (kind === 'mail') {
     return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></svg>;
@@ -382,13 +388,13 @@ function CommIcon({ kind }) {
   return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z" /><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" /></svg>;
 }
 
-function TopComm({ where, webmail = 0, talk = 0 }) {
+function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
   const location = useLocation();
   return (
-    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·그룹톡·CRM 바로가기' : '이메일·그룹톡 바로가기'}>
+    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·그룹톡·사내레터·CRM 바로가기' : '이메일·그룹톡·사내레터 바로가기'}>
       {COMM_ITEMS.map(([to, kind, label]) => {
-        const n = kind === 'mail' ? webmail : talk;
-        const what = kind === 'mail' ? '메일' : '메시지';
+        const n = kind === 'mail' ? webmail : kind === 'letter' ? letter : talk;
+        const what = kind === 'mail' ? '메일' : kind === 'letter' ? '레터' : '메시지';
         return (
           <Link key={to} to={to} className={location.pathname.startsWith(to) ? 'is-active' : undefined}
             title={n > 0 ? `${label} (안 읽은 ${what} ${n})` : label} aria-label={n > 0 ? `${label}, 안 읽은 ${what} ${n}` : label}>
@@ -406,5 +412,75 @@ function TopComm({ where, webmail = 0, talk = 0 }) {
         </a>
       )}
     </nav>
+  );
+}
+
+
+// 현재 접속자: 재경처럼 지금 접속 중인 직원을 상단에 보여 주고, 골라서 그룹톡·사내레터로 바로 이어 준다.
+// 명단은 실시간 소켓(PresenceHub)이 알려 주고, 열 때와 30초마다 다시 확인한다.
+function TopPresence() {
+  const navigate = useNavigate();
+  const [people, setPeople] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState(null);
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => getOnlineProfiles().then((rows) => { if (alive) setPeople(rows); }).catch(() => {});
+    load();
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    getOnlineProfiles().then(setPeople).catch(() => {});
+    const onDown = (e) => { if (rootRef.current && !rootRef.current.contains(e.target)) { setOpen(false); setPicked(null); } };
+    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); setPicked(null); } };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+
+  const go = (path) => { setOpen(false); setPicked(null); navigate(path); };
+
+  return (
+    <div className="gw-toppresence" ref={rootRef}>
+      <button
+        type="button" className="gw-toppresence-trigger" aria-expanded={open} aria-haspopup="true"
+        title={`현재 접속자 ${people.length}명`} onClick={() => setOpen((v) => !v)}
+      >
+        <span className="gw-online-peek-dot" aria-hidden="true" />
+        접속자 {people.length}
+      </button>
+      {open && (
+        <div className="gw-toppresence-panel" role="menu" aria-label="현재 접속자">
+          <p className="gw-toppresence-head">현재 접속자 {people.length}명</p>
+          {people.length === 0 && <p className="gw-toppresence-empty">접속 중인 직원이 없습니다.</p>}
+          <ul>
+            {people.map((person) => (
+              <li key={person.profile_id} className={person.is_me ? 'is-me' : undefined}>
+                <button
+                  type="button" disabled={person.is_me}
+                  aria-pressed={picked?.profile_id === person.profile_id}
+                  onClick={() => setPicked(picked?.profile_id === person.profile_id ? null : person)}
+                >
+                  <span className="gw-online-peek-dot" aria-hidden="true" />
+                  <strong>{person.display_name}{person.is_me ? ' (나)' : ''}</strong>
+                  {person.department_name && <small>{person.department_name}</small>}
+                </button>
+                {picked?.profile_id === person.profile_id && (
+                  <span className="gw-toppresence-actions">
+                    <button type="button" onClick={() => go(`/talk?with=${encodeURIComponent(person.profile_id)}`)}>그룹톡</button>
+                    <button type="button" onClick={() => go(`/letters?to=${encodeURIComponent(person.profile_id)}&name=${encodeURIComponent(person.display_name)}`)}>사내레터</button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
