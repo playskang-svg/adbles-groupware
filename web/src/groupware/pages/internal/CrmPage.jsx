@@ -2,16 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { crmService } from '../../services/crmService.js';
 
-// 영업 CRM: 그룹웨어 서버가 노션 API로 가져온 데이터를 여기서 보고 입력한다.
-// 세 탭(업체 등록·진행 기록·계약 관리)을 한 번에 불러와 현황·업체 상세·연결 표시를 만든다.
+// 영업 CRM(노션 연동): 업체 카드 리스트 -> 업체 페이지 구조. 모바일 우선.
 const TABS = [
-  ['targets', '업체 등록'],
+  ['targets', '업체'],
   ['records', '진행 기록'],
   ['contracts', '계약 관리'],
 ];
-const TAB_LABEL = Object.fromEntries(TABS);
-const TARGET_COLS = ['고객사', '단계', '담당 직원', '업종', '관심 상품', '고객 담당자', '연락처', '예상 금액', '다음 연락일', '다음 할 일', '영업전략', '우선순위'];
+const TAB_LABEL = { targets: '업체', records: '진행 기록', contracts: '계약 관리' };
 const STAGE_FALLBACK = ['발굴', '첫 연락', '상담·미팅', '제안·견적', '협상', '계약 완료', '보류', '실패'];
+const STAGE_COLORS = {
+  '발굴': '#64748b', '첫 연락': '#0284c7', '상담·미팅': '#7c3aed', '제안·견적': '#d97706',
+  '협상': '#db2777', '계약 완료': '#16a34a', '보류': '#a16207', '실패': '#b91c1c',
+};
 
 const todayStr = () => {
   const d = new Date();
@@ -28,39 +30,44 @@ const num = (v) => {
 };
 const won = (n) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const norm = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+const oneLine = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 
-function FieldInput({ field, value, onChange, relationOptions, autoFocus }) {
+function FieldInput({ field, value, onChange, relationOptions }) {
   const set = (v) => onChange(field.name, v);
   if (field.type === 'relation') {
-    const selected = Array.isArray(value) ? value : value ? [value] : [];
+    const selected = Array.isArray(value) ? (value[0] || '') : (value || '');
     return (
-      <select
-        autoFocus={autoFocus}
-        multiple
-        size={Math.min(6, Math.max(3, (relationOptions || []).length))}
-        value={selected}
-        onChange={(e) => set([...e.target.selectedOptions].map((o) => o.value))}
-        aria-label={`${field.name} 연결 업체 선택`}
-      >
+      <select value={selected} onChange={(e) => set(e.target.value ? [e.target.value] : [])} aria-label={`${field.name} 연결 업체`}>
+        <option value="">연결 안 함</option>
         {(relationOptions || []).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
       </select>
     );
   }
   if (field.type === 'select' || field.type === 'status') {
     return (
-      <select autoFocus={autoFocus} value={value || ''} onChange={(e) => set(e.target.value)}>
+      <select value={value || ''} onChange={(e) => set(e.target.value)}>
         <option value="">선택 안 함</option>
-        {value && !field.options.includes(value) && <option value={value}>{value}</option>}
-        {field.options.map((o) => <option key={o} value={o}>{o}</option>)}
+        {value && !(field.options || []).includes(value) && <option value={value}>{value}</option>}
+        {(field.options || []).map((o) => <option key={o} value={o}>{o}</option>)}
       </select>
     );
   }
   if (field.type === 'checkbox') {
     return (
-      <select autoFocus={autoFocus} value={value || ''} onChange={(e) => set(e.target.value)}>
+      <select value={value || ''} onChange={(e) => set(e.target.value)}>
         <option value="">아니오</option>
         <option value="예">예</option>
       </select>
+    );
+  }
+  if (field.type === 'rich_text' || field.type === 'title') {
+    return (
+      <textarea
+        rows={field.type === 'title' ? 1 : 3}
+        value={value || ''}
+        onChange={(e) => set(e.target.value)}
+        placeholder={field.name}
+      />
     );
   }
   const type = field.type === 'date' ? 'date'
@@ -71,8 +78,6 @@ function FieldInput({ field, value, onChange, relationOptions, autoFocus }) {
     : 'text';
   return (
     <input
-      autoFocus={autoFocus}
-      className={autoFocus ? 'gw-crm-cell-edit' : undefined}
       type={type}
       value={field.type === 'date' ? (value || '').slice(0, 10) : (value || '')}
       onChange={(e) => set(e.target.value)}
@@ -82,57 +87,84 @@ function FieldInput({ field, value, onChange, relationOptions, autoFocus }) {
 }
 
 const CRM_CSS = `
-.gw-crm-dash{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:10px 0}
-.gw-crm-card{border:1px solid #d9dee6;border-radius:10px;padding:10px 12px;background:#fff;text-align:left;cursor:pointer;font:inherit}
-.gw-crm-card b{display:block;font-size:20px;margin-top:2px}
-.gw-crm-card span{color:#5b6575;font-size:12px}
-.gw-crm-card.is-on{border-color:#2563eb;box-shadow:0 0 0 1px #2563eb inset}
-.gw-crm-stages{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
-.gw-crm-chip{border:1px solid #d9dee6;background:#fff;border-radius:999px;padding:4px 10px;cursor:pointer;font:inherit;font-size:13px}
+.gw-crm-page,.gw-crm-page *{box-sizing:border-box}
+.gw-crm-page{max-width:1100px;margin:0 auto;padding:0 4px 40px}
+.gw-crm-dash{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
+.gw-crm-stat{border:1px solid #d9dee6;border-radius:14px;padding:12px;background:#fff;text-align:left;cursor:pointer;font:inherit;min-height:72px}
+.gw-crm-stat b{display:block;font-size:20px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-stat span{color:#5b6575;font-size:12px}
+.gw-crm-stat.is-on{border-color:#2563eb;box-shadow:0 0 0 1px #2563eb inset}
+.gw-crm-stat.is-alert b{color:#c2410c}
+.gw-crm-stages{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.gw-crm-chip{border:1px solid #d9dee6;background:#fff;border-radius:999px;padding:7px 12px;cursor:pointer;font:inherit;font-size:13px;min-height:36px}
+.gw-crm-chip i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 .gw-crm-chip.is-on{background:#2563eb;color:#fff;border-color:#2563eb}
-.gw-crm-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
-.gw-crm-tools input[type=search]{min-width:200px;flex:1}
-.gw-crm-tools input,.gw-crm-tools select{padding:7px 9px;border:1px solid #c9d1dd;border-radius:8px;font:inherit}
-.gw-crm-tablewrap{overflow-x:auto}
-.gw-crm-table th.gw-crm-check,.gw-crm-table td.gw-crm-check{position:sticky;left:0;background:#fff;z-index:2;text-align:center;width:38px;box-shadow:2px 0 4px rgba(0,0,0,.06)}
-.gw-crm-table tbody tr{cursor:pointer}
-.gw-crm-table tbody tr.is-selected td{background:#e8f0fe}
-.gw-crm-table tbody tr.is-selected td.gw-crm-check{background:#e8f0fe}
-.gw-crm-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;padding:8px 10px;border:1px solid #d9dee6;border-radius:10px;background:#fbfcfe}
-.gw-crm-actions .gw-crm-selected{color:#374151;font-size:13px;margin-right:4px}
-.gw-crm-actions button:disabled{opacity:.45;cursor:not-allowed}
-.gw-crm-table td.gw-crm-editable{cursor:text}
-.gw-crm-table td.gw-crm-editable:hover{box-shadow:inset 0 0 0 1px #b9c6da}
-.gw-crm-cell-edit{width:100%;min-width:110px;padding:5px 7px;border:1px solid #2563eb;border-radius:6px;font:inherit;background:#fff}
-.gw-crm-newrow td{color:#2563eb;cursor:pointer;font-weight:600;background:#fbfcfe}
-.gw-crm-newrow:hover td{background:#e8f0fe}
-.gw-crm-detail{border:1px solid #d9dee6;border-radius:12px;padding:14px;margin:0 0 12px;background:#fbfcfe}
-.gw-crm-detail h2{margin:0 0 8px;font-size:18px}
-.gw-crm-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 14px;margin-bottom:10px}
-.gw-crm-detail-grid div span{color:#5b6575;font-size:12px;display:block}
-.gw-crm-detail ul{margin:4px 0 10px;padding-left:18px}
-.gw-crm-overdue{color:#c2410c;font-weight:600}
-@media (max-width:640px){.gw-crm-tools input[type=search]{min-width:140px}.gw-crm-card b{font-size:17px}}
+.gw-crm-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
+.gw-crm-tools input[type=search]{flex:1 1 180px;min-width:0}
+.gw-crm-tools input,.gw-crm-tools select{padding:11px;border:1px solid #c9d1dd;border-radius:10px;font:inherit;min-height:44px;background:#fff}
+.gw-crm-new{width:100%;padding:15px;border:0;border-radius:14px;background:#2563eb;color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer;margin:0 0 14px;min-height:52px}
+.gw-crm-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.gw-crm-company{display:block;width:100%;text-align:left;border:1px solid #d9dee6;border-radius:16px;background:#fff;padding:14px;cursor:pointer;font:inherit;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+.gw-crm-company:active{background:#f3f7ff}
+.gw-crm-company-top{display:flex;align-items:center;gap:8px;min-width:0}
+.gw-crm-code{color:#64748b;font-size:12px;font-weight:700;white-space:nowrap}
+.gw-crm-name{font-size:17px;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-badge{color:#fff;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.gw-crm-line{color:#475569;font-size:13px;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-line b{color:#1e293b}
+.gw-crm-due-over{color:#c2410c;font-weight:800}
+.gw-crm-due-today{color:#b45309;font-weight:800}
+.gw-crm-card-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
+.gw-crm-amount{font-weight:800;white-space:nowrap}
+.gw-crm-call{display:inline-flex;align-items:center;min-height:40px;padding:8px 14px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:800;text-decoration:none}
+.gw-crm-empty{border:1px dashed #c9d1dd;border-radius:14px;padding:28px;text-align:center;color:#64748b}
+.gw-crm-back{min-height:44px;padding:10px 14px;border:1px solid #c9d1dd;border-radius:10px;background:#fff;font:inherit;cursor:pointer;margin:8px 0}
+.gw-crm-panel{border:1px solid #d9dee6;border-radius:16px;background:#fff;padding:16px;margin:0 0 12px}
+.gw-crm-panel h2{margin:0;font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-panel h3{margin:0 0 10px;font-size:16px}
+.gw-crm-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0}
+.gw-crm-summary div{background:#f8fafc;border-radius:12px;padding:10px}
+.gw-crm-summary span{display:block;color:#64748b;font-size:12px}
+.gw-crm-summary b{display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-progress{height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:8px 0 4px}
+.gw-crm-progress i{display:block;height:100%;background:#2563eb;border-radius:999px}
+.gw-crm-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.gw-crm-form label{display:block;font-size:13px;color:#475569;font-weight:700}
+.gw-crm-form input,.gw-crm-form select,.gw-crm-form textarea{display:block;width:100%;margin-top:5px;padding:12px;border:1px solid #c9d1dd;border-radius:10px;font:inherit;min-height:48px;background:#fff;color:#111827}
+.gw-crm-form .wide{grid-column:1/-1}
+.gw-crm-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.gw-crm-btns button,.gw-crm-btns a{min-height:48px;padding:12px 18px;border-radius:12px;font:inherit;font-weight:800;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.gw-crm-danger{border:1px solid #fecaca;background:#fff1f2;color:#b91c1c}
+.gw-crm-timeline{display:grid;gap:8px}
+.gw-crm-item{border:1px solid #e2e8f0;border-radius:12px;padding:12px;background:#fbfcfe;text-align:left;width:100%;font:inherit}
+.gw-crm-item-title{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-item-sub{color:#64748b;font-size:13px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-item-btns{display:flex;gap:6px;margin-top:10px}
+.gw-crm-item-btns button{min-height:40px;padding:8px 14px;border:1px solid #c9d1dd;border-radius:9px;background:#fff;font:inherit;cursor:pointer}
+.gw-crm-small{font-size:12px;color:#64748b}
+@media (max-width:640px){
+  .gw-crm-dash{grid-template-columns:1fr 1fr}
+  .gw-crm-cards{grid-template-columns:1fr}
+  .gw-crm-tools select{flex:1 1 30%}
+  .gw-crm-form{grid-template-columns:1fr}
+  .gw-crm-stat b{font-size:17px}
+}
 `;
 
 export default function CrmPage() {
   const [tab, setTab] = useState('targets');
-  const [data, setData] = useState(null); // { targets:{rows,schema,stages}, records:{...}, contracts:{...} }
+  const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [form, setForm] = useState(null); // { key, id, values, quick? }
-  const [savingId, setSavingId] = useState('');
+  const [form, setForm] = useState(null); // {key,id,values,quick}
   const [busy, setBusy] = useState(false);
   const [detailId, setDetailId] = useState('');
+  const [detailValues, setDetailValues] = useState(null);
   const [search, setSearch] = useState('');
   const [stageFilter, setStageFilter] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('');
-  const [dueFilter, setDueFilter] = useState(''); // '' | overdue | today | week
-  const [sort, setSort] = useState('due'); // due | recent | name
-  const [selectedId, setSelectedId] = useState('');
-  const [editing, setEditing] = useState(null); // { rowId, col, value }
-  const [addingRow, setAddingRow] = useState(false);
-  const [newTitle, setNewTitle] = useState('');
+  const [dueFilter, setDueFilter] = useState('');
+  const [sort, setSort] = useState('due');
 
   const load = useCallback(() => {
     setError('');
@@ -143,33 +175,61 @@ export default function CrmPage() {
         setError(problem?.message || 'CRM 데이터를 불러오지 못했습니다.');
       });
   }, []);
-
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setSelectedId(''); setEditing(null); setAddingRow(false); setNewTitle(''); }, [tab]);
 
   const rowsOf = (key) => data?.[key]?.rows || [];
   const schemaOf = (key) => data?.[key]?.schema || [];
   const titleNameOf = (key) => schemaOf(key).find((f) => f.type === 'title')?.name;
-  const companyName = (row) => row.props[titleNameOf('targets')] || row.props['고객사'] || '(이름 없음)';
+  const companyName = (row) => row?.props[titleNameOf('targets')] || row?.props['고객사'] || '(이름 없음)';
+  const rowTitle = (key, row) => row?.props[titleNameOf(key)] || '(제목 없음)';
   const companyById = useMemo(
     () => Object.fromEntries(rowsOf('targets').map((r) => [r.id, r])),
     [data], // eslint-disable-line react-hooks/exhaustive-deps
   );
+  const codeField = schemaOf('targets').find((f) => f.name === '업체코드');
+  const companyCode = (row) => {
+    if (!row) return '';
+    const saved = codeField ? oneLine(row.props['업체코드']) : '';
+    if (saved) return saved;
+    return `A-${String(row.id || '').replace(/-/g, '').slice(-6).toUpperCase()}`;
+  };
+  const nextCode = () => {
+    if (!codeField) return '';
+    const max = rowsOf('targets').reduce((m, r) => {
+      const n = parseInt(String(r.props['업체코드'] || '').replace(/[^0-9]/g, ''), 10);
+      return Number.isFinite(n) ? Math.max(m, n) : m;
+    }, 0);
+    return `A-${String(max + 1).padStart(4, '0')}`;
+  };
   const relationOptions = (field) => rowsOf(field.relationKey || 'targets').map((r) => ({
     id: r.id,
-    label: r.props[titleNameOf(field.relationKey || 'targets')] || '(이름 없음)',
+    label: `${companyCode(r)} ${companyName(r)}`,
   }));
-  const relationLabel = (row, col) => (row.relations?.[col] || [])
-    .map((id) => (companyById[id] ? companyName(companyById[id]) : '연결됨'))
-    .join(', ');
+  const related = (key, companyId) => rowsOf(key).filter((r) =>
+    Object.values(r.relations || {}).some((ids) => ids.includes(companyId)));
+  const relatedCompany = (row) => {
+    const ids = Object.values(row.relations || {}).flat();
+    return ids.map((id) => companyById[id]).find(Boolean) || null;
+  };
+  const editableOf = (key) => schemaOf(key).filter((f) => f.editable);
+  const amountField = (key) => schemaOf(key).find((f) => f.type === 'number' && /금액|매출|단가/.test(f.name))?.name
+    || schemaOf(key).find((f) => f.type === 'number')?.name;
+  const phoneOf = (row) => {
+    const f = schemaOf('targets').find((x) => x.type === 'phone_number' || /연락처|전화|휴대/.test(x.name));
+    const v = f ? oneLine(row.props[f.name]) : '';
+    return v.replace(/[^0-9+]/g, '').length >= 7 ? v : '';
+  };
+  const emailOf = (row) => {
+    const f = schemaOf('targets').find((x) => x.type === 'email' || /이메일|메일/.test(x.name));
+    const v = f ? oneLine(row.props[f.name]) : '';
+    return v.includes('@') ? v : '';
+  };
 
   const stages = data?.targets?.stages?.length ? data.targets.stages : STAGE_FALLBACK;
   const owners = useMemo(
     () => [...new Set(rowsOf('targets').map((r) => r.props['담당 직원']).filter(Boolean))],
     [data], // eslint-disable-line react-hooks/exhaustive-deps
   );
-
-  // 현황
   const today = todayStr();
   const weekEnd = addDays(today, 7);
   const targets = rowsOf('targets');
@@ -177,12 +237,18 @@ export default function CrmPage() {
   const overdue = targets.filter((r) => dueOf(r) && dueOf(r) < today);
   const dueToday = targets.filter((r) => dueOf(r) === today);
   const dueWeek = targets.filter((r) => dueOf(r) && dueOf(r) >= today && dueOf(r) <= weekEnd);
-  const amountField = (key) => schemaOf(key).find((f) => f.type === 'number' && /금액|매출|단가/.test(f.name))?.name
-    || schemaOf(key).find((f) => f.type === 'number')?.name;
   const expectedSum = amountField('targets') ? targets.reduce((s, r) => s + num(r.props[amountField('targets')]), 0) : 0;
   const contractSum = amountField('contracts') ? rowsOf('contracts').reduce((s, r) => s + num(r.props[amountField('contracts')]), 0) : 0;
+  const doneCount = targets.filter((r) => r.props['단계'] === '계약 완료').length;
+  const doneRate = targets.length ? Math.round((doneCount / targets.length) * 100) : 0;
 
-  const editableOf = (key) => schemaOf(key).filter((f) => f.editable);
+  const relationPreset = (key, companyId) => {
+    const preset = {};
+    for (const f of editableOf(key)) {
+      if (f.type === 'relation' && (f.relationKey || 'targets') === 'targets') preset[f.name] = [companyId];
+    }
+    return preset;
+  };
 
   const openForm = (key, row, preset = {}, quick = false) => {
     const values = {};
@@ -195,22 +261,14 @@ export default function CrmPage() {
     if (!row && key === 'targets') {
       if ('단계' in values && !values['단계']) values['단계'] = '발굴';
       if ('담당 직원' in values && !values['담당 직원']) values['담당 직원'] = '미배정';
+      if (codeField && !values['업체코드']) values['업체코드'] = nextCode();
     }
     if (!row && key === 'records') {
-      for (const f of editableOf(key)) {
-        if (f.type === 'date' && !values[f.name]) values[f.name] = today;
-      }
+      for (const f of editableOf(key)) if (f.type === 'date' && !values[f.name]) values[f.name] = today;
     }
     setForm({ key, id: row?.id || '', values, quick });
     setError('');
-  };
-
-  const relationPreset = (key, companyId) => {
-    const preset = {};
-    for (const f of editableOf(key)) {
-      if (f.type === 'relation' && (f.relationKey || 'targets') === 'targets') preset[f.name] = [companyId];
-    }
-    return preset;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const submitForm = async (event) => {
@@ -231,8 +289,9 @@ export default function CrmPage() {
         await crmService.update(key, form.id, form.values);
         setNotice('저장했습니다.');
       } else {
-        await crmService.add(key, form.values);
-        setNotice(form.quick ? '진행 기록을 추가했습니다.' : `${TAB_LABEL[key]}에 추가했습니다.`);
+        const created = await crmService.add(key, form.values);
+        setNotice(form.quick ? '진행 기록을 추가했습니다.' : `${TAB_LABEL[key]}을(를) 추가했습니다.`);
+        if (key === 'targets' && created?.id) setDetailId(created.id);
       }
       setForm(null);
       load();
@@ -241,103 +300,59 @@ export default function CrmPage() {
     } finally { setBusy(false); }
   };
 
-  const updateInline = async (row, patch) => {
-    setSavingId(row.id); setError('');
-    try {
-      const saved = await crmService.update(tab, row.id, patch);
-      setData((d) => ({
-        ...d,
-        [tab]: { ...d[tab], rows: d[tab].rows.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)) },
-      }));
-      setNotice('저장했습니다.');
-    } catch (problem) {
-      setError(problem?.message || '저장하지 못했습니다.');
-      load();
-    } finally { setSavingId(''); }
-  };
-
   const remove = async (key, row) => {
-    const name = row.props[titleNameOf(key)] || '이 항목';
+    const name = rowTitle(key, row);
     if (!window.confirm(`'${name}'을(를) 삭제할까요?\n노션 휴지통으로 이동하며, 노션에서 되돌릴 수 있습니다.`)) return;
-    setSavingId(row.id); setError('');
+    setBusy(true); setError('');
     try {
       await crmService.remove(key, row.id);
       if (detailId === row.id) setDetailId('');
-      if (selectedId === row.id) setSelectedId('');
       if (form?.id === row.id) setForm(null);
       setNotice('삭제했습니다.');
       load();
     } catch (problem) {
       setError(problem?.message || '삭제하지 못했습니다.');
-    } finally { setSavingId(''); }
-  };
-
-  const startEdit = (row, col) => {
-    const field = schemaOf(tab).find((f) => f.name === col);
-    if (!field?.editable) return;
-    setSelectedId(row.id);
-    setEditing({
-      rowId: row.id,
-      col,
-      value: field.type === 'relation' ? [...(row.relations?.[col] || [])] : (row.props[col] || ''),
-    });
-  };
-
-  const commitEdit = async (row) => {
-    if (!editing || editing.rowId !== row.id) return;
-    const { col, value } = editing;
-    const field = schemaOf(tab).find((f) => f.name === col);
-    const original = field?.type === 'relation' ? [...(row.relations?.[col] || [])] : (row.props[col] || '');
-    setEditing(null);
-    if (JSON.stringify(value) === JSON.stringify(original)) return;
-    if (field?.type === 'title' && !String(value || '').trim()) {
-      setError(`${col}은(는) 비울 수 없습니다.`);
-      return;
-    }
-    await updateInline(row, { [col]: value });
-  };
-
-  const createFromNewRow = async () => {
-    const titleName = titleNameOf(tab);
-    const title = newTitle.trim();
-    setAddingRow(false);
-    setNewTitle('');
-    if (!title || !titleName) return;
-    if (tab === 'targets') {
-      const dup = targets.find((r) => norm(companyName(r)) === norm(title));
-      if (dup && !window.confirm(`'${companyName(dup)}' 업체가 이미 등록돼 있습니다. 그래도 새로 등록할까요?`)) return;
-    }
-    setBusy(true); setError('');
-    try {
-      const values = { [titleName]: title };
-      if (tab === 'targets') {
-        if (schemaOf(tab).some((f) => f.name === '단계')) values['단계'] = '발굴';
-        if (schemaOf(tab).some((f) => f.name === '담당 직원')) values['담당 직원'] = '미배정';
-      }
-      if (tab === 'records') {
-        for (const f of editableOf(tab)) if (f.type === 'date') values[f.name] = today;
-      }
-      const created = await crmService.add(tab, values);
-      setNotice(`${TAB_LABEL[tab]}에 추가했습니다. 셀을 눌러 바로 입력하세요.`);
-      if (created?.id) setSelectedId(created.id);
-      load();
-    } catch (problem) {
-      setError(problem?.message || '추가하지 못했습니다.');
     } finally { setBusy(false); }
   };
 
-  const columns = tab === 'targets'
-    ? TARGET_COLS.filter((c) => !schemaOf(tab).length || schemaOf(tab).some((f) => f.name === c))
-    : schemaOf(tab).length
-      ? schemaOf(tab).map((f) => f.name)
-      : [...new Set(rowsOf(tab).flatMap((r) => Object.keys(r.props)))];
+  const detail = detailId ? companyById[detailId] : null;
+  useEffect(() => {
+    if (!detail) { setDetailValues(null); return; }
+    const values = {};
+    for (const f of editableOf('targets')) {
+      values[f.name] = f.type === 'relation' ? [...(detail.relations?.[f.name] || [])] : (detail.props[f.name] || '');
+    }
+    setDetailValues(values);
+  }, [detailId, data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saveDetail = async (event) => {
+    event.preventDefault();
+    if (!detail || !detailValues) return;
+    const titleName = titleNameOf('targets');
+    if (titleName && !String(detailValues[titleName] || '').trim()) {
+      setError(`${titleName}은(는) 비울 수 없습니다.`);
+      return;
+    }
+    setBusy(true); setError('');
+    try {
+      await crmService.update('targets', detail.id, detailValues);
+      setNotice('업체 정보를 저장했습니다.');
+      load();
+    } catch (problem) {
+      setError(problem?.message || '저장하지 못했습니다.');
+    } finally { setBusy(false); }
+  };
 
   const filtered = useMemo(() => {
     let list = [...rowsOf(tab)];
     const q = norm(search);
     if (q) {
-      list = list.filter((r) => norm(Object.values(r.props).join(' ')
-        + schemaOf(tab).filter((f) => f.type === 'relation').map((f) => relationLabel(r, f.name)).join(' ')).includes(q));
+      list = list.filter((r) => {
+        const company = tab === 'targets' ? r : relatedCompany(r);
+        const hay = Object.values(r.props).join(' ')
+          + (company ? ` ${companyName(company)} ${companyCode(company)}` : '');
+        return norm(hay).includes(q);
+      });
     }
     if (tab === 'targets') {
       if (stageFilter) list = list.filter((r) => r.props['단계'] === stageFilter);
@@ -347,28 +362,31 @@ export default function CrmPage() {
       if (dueFilter === 'week') list = list.filter((r) => dueOf(r) && dueOf(r) >= today && dueOf(r) <= weekEnd);
     }
     const titleName = titleNameOf(tab);
+    const amt = amountField(tab);
     list.sort((a, b) => {
       if (sort === 'name') return String(a.props[titleName] || '').localeCompare(String(b.props[titleName] || ''), 'ko');
       if (sort === 'recent') return String(b.lastEdited || '').localeCompare(String(a.lastEdited || ''));
-      const da = dueOf(a) || '9999-12-31';
-      const db = dueOf(b) || '9999-12-31';
+      if (sort === 'amount') return num(b.props[amt]) - num(a.props[amt]);
+      const da = dueOf(a) || a.props['날짜']?.slice(0, 10) || '9999-12-31';
+      const db = dueOf(b) || b.props['날짜']?.slice(0, 10) || '9999-12-31';
       return da.localeCompare(db);
     });
     return list;
   }, [data, tab, search, stageFilter, ownerFilter, dueFilter, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selectedRow = filtered.find((r) => r.id === selectedId) || null;
-  useEffect(() => {
-    if (selectedId && data && !filtered.some((r) => r.id === selectedId)) setSelectedId('');
-  }, [filtered, selectedId, data]);
-
   const exportCsv = () => {
+    const cols = schemaOf(tab).map((f) => f.name);
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const cell = (row, col) => {
       const field = schemaOf(tab).find((f) => f.name === col);
-      return field?.type === 'relation' ? relationLabel(row, col) : (row.props[col] || '');
+      if (field?.type === 'relation') {
+        const c = relatedCompany(row);
+        return c ? companyName(c) : '';
+      }
+      return row.props[col] || '';
     };
-    const lines = [columns.map(esc).join(','), ...filtered.map((r) => columns.map((c) => esc(cell(r, c))).join(','))];
+    const head = tab === 'targets' && !cols.includes('업체코드') ? ['업체코드', ...cols] : cols;
+    const lines = [head.map(esc).join(','), ...filtered.map((r) => head.map((c) => esc(c === '업체코드' ? companyCode(r) : cell(r, c))).join(','))];
     const blob = new Blob([`﻿${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -378,194 +396,89 @@ export default function CrmPage() {
     URL.revokeObjectURL(url);
   };
 
-  const detail = detailId ? companyById[detailId] : null;
-  const related = (key, companyId) => rowsOf(key).filter((r) =>
-    Object.values(r.relations || {}).some((ids) => ids.includes(companyId)));
-  const rowTitle = (key, row) => row.props[titleNameOf(key)] || '(제목 없음)';
+  const stageBadge = (stage) => stage ? (
+    <span className="gw-crm-badge" style={{ background: STAGE_COLORS[stage] || '#475569' }}>{stage}</span>
+  ) : null;
 
-  const renderCell = (row, col) => {
-    const field = schemaOf(tab).find((f) => f.name === col);
-    if (editing && editing.rowId === row.id && editing.col === col && field?.editable) {
-      return (
-        <span
-          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) commitEdit(row); }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && field.type !== 'relation') { e.preventDefault(); commitEdit(row); }
-            if (e.key === 'Escape') setEditing(null);
-          }}
-        >
-          <span className="gw-crm-cell-edit-wrap">
-            <FieldInput
-              field={field}
-              value={editing.value}
-              autoFocus
-              relationOptions={field.type === 'relation' ? relationOptions(field) : undefined}
-              onChange={(name, value) => {
-                setEditing((ed) => (ed ? { ...ed, value } : ed));
-                if (field.type === 'select' || field.type === 'status' || field.type === 'checkbox' || field.type === 'date') {
-                  // 선택형은 고르는 즉시 저장
-                  setTimeout(() => {
-                    setEditing(null);
-                    updateInline(row, { [col]: value });
-                  }, 0);
-                }
-              }}
-            />
-          </span>
-        </span>
-      );
-    }
-    if (field?.type === 'relation') return relationLabel(row, col);
-    const value = row.props[col] || '';
-    if (!value) return field?.editable ? <span style={{ color: '#9aa5b5' }}>—</span> : '';
-    if (tab === 'targets' && col === '다음 연락일' && dueOf(row) && dueOf(row) < today) {
-      return <span className="gw-crm-overdue">{value.slice(0, 10)}</span>;
-    }
-    if (field?.type === 'phone_number' || /연락처|전화|휴대/.test(col)) {
-      const tel = value.replace(/[^0-9+]/g, '');
-      if (tel.length >= 7) return <a href={`tel:${tel}`} onClick={(e) => e.stopPropagation()}>{value}</a>;
-    }
-    if (field?.type === 'email' || /이메일|메일/.test(col)) {
-      if (value.includes('@')) return <a href={`mailto:${value}`} onClick={(e) => e.stopPropagation()}>{value}</a>;
-    }
-    if (field?.type === 'number' && /금액/.test(col)) return won(num(value));
-    if (field?.type === 'date') return value.slice(0, 10);
-    return value;
+  const recentRecord = (companyId) => related('records', companyId)
+    .sort((a, b) => String(b.props['날짜'] || b.lastEdited || '').localeCompare(String(a.props['날짜'] || a.lastEdited || '')))[0];
+
+  const renderCompanyCard = (row) => {
+    const due = dueOf(row);
+    const phone = phoneOf(row);
+    const rec = recentRecord(row.id);
+    const amt = amountField('targets');
+    return (
+      <div
+        key={row.id}
+        className="gw-crm-company"
+        role="button"
+        tabIndex={0}
+        aria-label={`${companyName(row)} 업체 페이지 열기`}
+        onClick={() => setDetailId(row.id)}
+        onKeyDown={(e) => { if (e.key === 'Enter') setDetailId(row.id); }}
+      >
+        <div className="gw-crm-company-top">
+          <span className="gw-crm-code">{companyCode(row)}</span>
+          <span className="gw-crm-name">{companyName(row)}</span>
+          {stageBadge(row.props['단계'])}
+        </div>
+        <div className="gw-crm-line">
+          {[row.props['담당 직원'], row.props['업종'], row.props['관심 상품']].filter(Boolean).join(' · ') || '담당·업종 미입력'}
+        </div>
+        <div className="gw-crm-line">
+          다음 연락{' '}
+          {due
+            ? <b className={due < today ? 'gw-crm-due-over' : due === today ? 'gw-crm-due-today' : undefined}>{due}{due < today ? ' (지연)' : due === today ? ' (오늘)' : ''}</b>
+            : '미정'}
+          {row.props['다음 할 일'] ? ` · ${oneLine(row.props['다음 할 일'])}` : ''}
+        </div>
+        <div className="gw-crm-line">{rec ? `최근 기록: ${oneLine(rowTitle('records', rec))}` : '진행 기록 없음'}</div>
+        <div className="gw-crm-card-foot">
+          <span className="gw-crm-amount">{amt && row.props[amt] ? won(num(row.props[amt])) : ''}</span>
+          {phone && (
+            <a className="gw-crm-call" href={`tel:${phone.replace(/[^0-9+]/g, '')}`} onClick={(e) => e.stopPropagation()}>
+              전화
+            </a>
+          )}
+        </div>
+      </div>
+    );
   };
 
-  const dashCard = (label, value, onClick, active) => (
-    <button type="button" className={`gw-crm-card${active ? ' is-on' : ''}`} onClick={onClick}>
-      <span>{label}</span><b>{value}</b>
-    </button>
-  );
-  const goTargets = (due) => { setTab('targets'); setDueFilter(due); };
-
-  return (
-    <div className="gw-page gw-crm-page">
-      <style>{CRM_CSS}</style>
-      <header className="gw-page-header">
-        <div>
-          <h1>영업 CRM</h1>
-          <p>업체·진행 기록·계약을 그룹웨어에서 관리합니다.</p>
+  const renderItemCard = (key, row) => {
+    const company = relatedCompany(row);
+    const amt = amountField(key);
+    const sub = schemaOf(key)
+      .filter((f) => f.type !== 'title' && f.type !== 'relation' && row.props[f.name])
+      .slice(0, 3)
+      .map((f) => `${f.name} ${f.type === 'date' ? String(row.props[f.name]).slice(0, 10) : oneLine(row.props[f.name])}`)
+      .join(' · ');
+    return (
+      <div key={row.id} className="gw-crm-item">
+        <div className="gw-crm-item-title">{rowTitle(key, row)}</div>
+        <div className="gw-crm-item-sub">
+          {company ? `${companyCode(company)} ${companyName(company)}` : '연결 업체 없음'}
+          {amt && row.props[amt] ? ` · ${won(num(row.props[amt]))}` : ''}
         </div>
-      </header>
-
-      {data && (
-        <>
-          <div className="gw-crm-dash">
-            {dashCard('전체 업체', `${targets.length}곳`, () => { goTargets(''); setStageFilter(''); }, tab === 'targets' && !dueFilter && !stageFilter)}
-            {dashCard('연락 지연', `${overdue.length}곳`, () => goTargets(dueFilter === 'overdue' ? '' : 'overdue'), dueFilter === 'overdue')}
-            {dashCard('오늘 연락', `${dueToday.length}곳`, () => goTargets(dueFilter === 'today' ? '' : 'today'), dueFilter === 'today')}
-            {dashCard('이번 주 연락', `${dueWeek.length}곳`, () => goTargets(dueFilter === 'week' ? '' : 'week'), dueFilter === 'week')}
-            {dashCard('예상 금액 합계', won(expectedSum), () => goTargets(''), false)}
-            {dashCard('계약', `${rowsOf('contracts').length}건 · ${won(contractSum)}`, () => setTab('contracts'), tab === 'contracts')}
-          </div>
-          <div className="gw-crm-stages">
-            {stages.map((s) => {
-              const count = targets.filter((r) => r.props['단계'] === s).length;
-              return (
-                <button
-                  key={s} type="button"
-                  className={`gw-crm-chip${stageFilter === s ? ' is-on' : ''}`}
-                  onClick={() => { setTab('targets'); setStageFilter(stageFilter === s ? '' : s); }}
-                >
-                  {s} {count}
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      <div className="gw-letter-tabs" role="tablist" aria-label="CRM 목록">
-        {TABS.map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-on' : ''} onClick={() => setTab(key)}>
-            {label}
-          </button>
-        ))}
-        <button type="button" onClick={load}>새로고침</button>
+        {sub && <div className="gw-crm-item-sub">{sub}</div>}
+        <div className="gw-crm-item-btns">
+          {company && <button type="button" onClick={() => setDetailId(company.id)}>업체 보기</button>}
+          <button type="button" onClick={() => openForm(key, row)}>수정</button>
+          <button type="button" onClick={() => remove(key, row)}>삭제</button>
+        </div>
       </div>
+    );
+  };
 
-      <div className="gw-crm-tools">
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="업체명·담당자·연락처 검색" aria-label="검색" />
-        {tab === 'targets' && (
-          <>
-            <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} aria-label="단계 필터">
-              <option value="">단계 전체</option>
-              {stages.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-            <select value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)} aria-label="담당 직원 필터">
-              <option value="">담당 전체</option>
-              {owners.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </>
-        )}
-        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬">
-          <option value="due">다음 연락일 순</option>
-          <option value="recent">최근 수정 순</option>
-          <option value="name">이름 순</option>
-        </select>
-        <button type="button" className="gw-secondary-button" onClick={exportCsv}>CSV 내보내기</button>
-        <span>{filtered.length}건</span>
-      </div>
-
-      <div className="gw-crm-actions" role="toolbar" aria-label="선택 항목 작업">
-        <span className="gw-crm-selected">
-          {selectedRow ? `선택: ${rowTitle(tab, selectedRow)}` : '행을 선택하세요'}
-        </span>
-        <button type="button" className="gw-primary-button" onClick={() => openForm(tab)}>
-          {tab === 'targets' ? '업체 추가' : tab === 'records' ? '진행 기록 추가' : '계약 추가'}
-        </button>
-        {tab === 'targets' && (
-          <>
-            <button type="button" className="gw-secondary-button" disabled={!selectedRow} onClick={() => selectedRow && setDetailId(detailId === selectedRow.id ? '' : selectedRow.id)}>상세</button>
-            <button type="button" className="gw-secondary-button" disabled={!selectedRow} onClick={() => selectedRow && openForm('records', null, relationPreset('records', selectedRow.id), true)}>기록</button>
-          </>
-        )}
-        <button type="button" className="gw-secondary-button" disabled={!selectedRow || savingId === selectedRow?.id} onClick={() => selectedRow && openForm(tab, selectedRow)}>수정</button>
-        <button type="button" className="gw-secondary-button" disabled={!selectedRow || savingId === selectedRow?.id} onClick={() => selectedRow && remove(tab, selectedRow)}>삭제</button>
-      </div>
-
-      {notice && <div className="gw-notice" role="status">{notice}</div>}
-      {error && <div className="gw-notice gw-notice--warning" role="alert">{error}</div>}
-
-      {detail && (
-        <section className="gw-crm-detail" aria-label="업체 상세">
-          <h2>{companyName(detail)}</h2>
-          <div className="gw-crm-detail-grid">
-            {schemaOf('targets').filter((f) => detail.props[f.name]).map((f) => (
-              <div key={f.name}><span>{f.name}</span>{detail.props[f.name]}</div>
-            ))}
-          </div>
-          <strong>진행 기록 {related('records', detail.id).length}건</strong>
-          <ul>
-            {related('records', detail.id).map((r) => (
-              <li key={r.id}>{rowTitle('records', r)}{r.props['날짜'] ? ` (${String(r.props['날짜']).slice(0, 10)})` : ''}</li>
-            ))}
-            {!related('records', detail.id).length && <li>아직 없습니다.</li>}
-          </ul>
-          <strong>계약 {related('contracts', detail.id).length}건</strong>
-          <ul>
-            {related('contracts', detail.id).map((r) => (
-              <li key={r.id}>{rowTitle('contracts', r)}{amountField('contracts') && r.props[amountField('contracts')] ? ` · ${won(num(r.props[amountField('contracts')]))}` : ''}</li>
-            ))}
-            {!related('contracts', detail.id).length && <li>아직 없습니다.</li>}
-          </ul>
-          <div className="gw-letter-actions">
-            <button type="button" className="gw-primary-button" onClick={() => openForm('records', null, relationPreset('records', detail.id), true)}>진행 기록 추가</button>
-            <button type="button" className="gw-secondary-button" onClick={() => openForm('contracts', null, relationPreset('contracts', detail.id))}>계약 추가</button>
-            <button type="button" className="gw-secondary-button" onClick={() => openForm('targets', detail)}>업체 수정</button>
-            <button type="button" className="gw-secondary-button" onClick={() => setDetailId('')}>닫기</button>
-          </div>
-        </section>
-      )}
-
-      {form && (
-        <form className="gw-crm-add" onSubmit={submitForm}>
-          <strong>{form.quick ? '빠른 진행 기록' : `${TAB_LABEL[form.key]} ${form.id ? '수정' : '추가'}`}</strong>
+  const formPanel = form && (
+    <section className="gw-crm-panel" aria-label={`${TAB_LABEL[form.key]} ${form.id ? '수정' : '추가'}`}>
+      <h3>{form.quick ? '빠른 진행 기록' : `${TAB_LABEL[form.key]} ${form.id ? '수정' : '추가'}`}</h3>
+      <form onSubmit={submitForm}>
+        <div className="gw-crm-form">
           {editableOf(form.key).map((field) => (
-            <label key={field.name} className={field.type === 'rich_text' ? 'gw-crm-add-wide' : undefined}>
-              {field.name}{field.type === 'title' ? ' *' : ''}{field.type === 'relation' ? ' (연결 업체, Ctrl+클릭으로 여러 개)' : ''}
+            <label key={field.name} className={field.type === 'rich_text' ? 'wide' : undefined}>
+              {field.name}{field.type === 'title' ? ' *' : ''}{field.type === 'relation' ? ' (연결 업체)' : ''}
               <FieldInput
                 field={field}
                 value={form.values[field.name]}
@@ -574,99 +487,200 @@ export default function CrmPage() {
               />
             </label>
           ))}
-          <div className="gw-letter-actions">
-            <button type="submit" className="gw-primary-button" disabled={busy}>{form.id ? '저장' : '추가'}</button>
-            <button type="button" className="gw-secondary-button" onClick={() => setForm(null)}>취소</button>
-          </div>
-        </form>
-      )}
+        </div>
+        <div className="gw-crm-btns">
+          <button type="submit" className="gw-primary-button" disabled={busy}>{form.id ? '저장' : '추가'}</button>
+          <button type="button" className="gw-secondary-button" onClick={() => setForm(null)}>취소</button>
+        </div>
+      </form>
+    </section>
+  );
 
-      <div className="gw-crm-tablewrap">
-        <table className="gw-crm-table">
-          <thead>
-            <tr><th className="gw-crm-check" aria-label="선택"></th>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
-          </thead>
-          <tbody>
-            {!data && <tr><td colSpan={columns.length + 1}>불러오는 중…</td></tr>}
-            {data && filtered.length === 0 && <tr><td colSpan={columns.length + 1}>조건에 맞는 내용이 없습니다.</td></tr>}
-            {filtered.map((row) => (
-              <tr
-                key={row.id}
-                className={selectedId === row.id ? 'is-selected' : undefined}
-                aria-selected={selectedId === row.id}
-                onClick={(e) => {
-                  if (e.target.closest('input, select, a, button, textarea')) return;
-                  setSelectedId(selectedId === row.id ? '' : row.id);
-                }}
-                onDoubleClick={(e) => {
-                  if (e.target.closest('input, select, a, button, textarea')) return;
-                  setSelectedId(row.id);
-                  if (tab === 'targets') setDetailId(row.id);
-                  else openForm(tab, row);
-                }}
-              >
-                <td className="gw-crm-check">
-                  <input
-                    type="checkbox"
-                    checked={selectedId === row.id}
-                    aria-label={`${rowTitle(tab, row)} 선택`}
-                    onChange={() => setSelectedId(selectedId === row.id ? '' : row.id)}
-                  />
-                </td>
-                {columns.map((col) => {
-                  const field = schemaOf(tab).find((f) => f.name === col);
+  const renderDetail = () => {
+    if (!detail) return null;
+    const records = related('records', detail.id)
+      .sort((a, b) => String(b.props['날짜'] || b.lastEdited || '').localeCompare(String(a.props['날짜'] || a.lastEdited || '')));
+    const contracts = related('contracts', detail.id);
+    const contractAmt = amountField('contracts');
+    const contractTotal = contractAmt ? contracts.reduce((s, r) => s + num(r.props[contractAmt]), 0) : 0;
+    const flowStages = stages.filter((s) => s !== '보류' && s !== '실패');
+    const stageIdx = flowStages.indexOf(detail.props['단계']);
+    const progress = stageIdx >= 0 ? Math.round(((stageIdx + 1) / flowStages.length) * 100) : 0;
+    const phone = phoneOf(detail);
+    const email = emailOf(detail);
+    return (
+      <>
+        <button type="button" className="gw-crm-back" onClick={() => { setDetailId(''); setForm(null); }}>← 업체 목록</button>
+        <section className="gw-crm-panel" aria-label="업체 페이지">
+          <div className="gw-crm-company-top">
+            <span className="gw-crm-code">{companyCode(detail)}</span>
+            <h2 style={{ flex: 1, minWidth: 0 }}>{companyName(detail)}</h2>
+            {stageBadge(detail.props['단계'])}
+          </div>
+          <div className="gw-crm-progress" aria-label={`진행 ${progress}%`}><i style={{ width: `${progress}%` }} /></div>
+          <div className="gw-crm-small">{detail.props['단계'] || '단계 미정'} · 진행 {progress}%</div>
+          <div className="gw-crm-summary">
+            <div><span>진행 기록</span><b>{records.length}건</b></div>
+            <div><span>계약</span><b>{contracts.length}건{contractTotal ? ` · ${won(contractTotal)}` : ''}</b></div>
+            <div><span>다음 연락일</span><b className={dueOf(detail) && dueOf(detail) < today ? 'gw-crm-due-over' : undefined}>{dueOf(detail) || '미정'}</b></div>
+            <div><span>담당</span><b>{detail.props['담당 직원'] || '미배정'}</b></div>
+          </div>
+          <div className="gw-crm-btns">
+            {phone && <a className="gw-crm-call" href={`tel:${phone.replace(/[^0-9+]/g, '')}`}>전화 {phone}</a>}
+            {email && <a className="gw-secondary-button" href={`mailto:${email}`}>메일</a>}
+            <button type="button" className="gw-primary-button" onClick={() => openForm('records', null, relationPreset('records', detail.id), true)}>진행 기록 추가</button>
+            <button type="button" className="gw-secondary-button" onClick={() => openForm('contracts', null, relationPreset('contracts', detail.id))}>계약 추가</button>
+          </div>
+        </section>
+
+        {formPanel}
+
+        <section className="gw-crm-panel" aria-label="업체 기본정보">
+          <h3>기본정보</h3>
+          {detailValues && (
+            <form onSubmit={saveDetail}>
+              <div className="gw-crm-form">
+                {editableOf('targets').map((field) => (
+                  <label key={field.name} className={field.type === 'rich_text' ? 'wide' : undefined}>
+                    {field.name}{field.type === 'title' ? ' *' : ''}
+                    <FieldInput
+                      field={field}
+                      value={detailValues[field.name]}
+                      relationOptions={field.type === 'relation' ? relationOptions(field) : undefined}
+                      onChange={(name, value) => setDetailValues((v) => ({ ...v, [name]: value }))}
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="gw-crm-btns">
+                <button type="submit" className="gw-primary-button" disabled={busy}>저장</button>
+                <button type="button" className="gw-crm-danger" disabled={busy} onClick={() => remove('targets', detail)}>업체 삭제</button>
+              </div>
+            </form>
+          )}
+        </section>
+
+        <section className="gw-crm-panel" aria-label="진행 기록">
+          <h3>진행 기록 {records.length}건</h3>
+          <div className="gw-crm-timeline">
+            {records.map((r) => renderItemCard('records', r))}
+            {!records.length && <div className="gw-crm-empty">아직 진행 기록이 없습니다.</div>}
+          </div>
+        </section>
+
+        <section className="gw-crm-panel" aria-label="계약">
+          <h3>계약 {contracts.length}건{contractTotal ? ` · ${won(contractTotal)}` : ''}</h3>
+          <div className="gw-crm-timeline">
+            {contracts.map((r) => renderItemCard('contracts', r))}
+            {!contracts.length && <div className="gw-crm-empty">아직 계약이 없습니다.</div>}
+          </div>
+        </section>
+      </>
+    );
+  };
+
+  const stat = (label, value, onClick, active, alert) => (
+    <button type="button" className={`gw-crm-stat${active ? ' is-on' : ''}${alert ? ' is-alert' : ''}`} onClick={onClick}>
+      <span>{label}</span><b>{value}</b>
+    </button>
+  );
+  const goTargets = (due) => { setTab('targets'); setDetailId(''); setDueFilter(due); };
+
+  return (
+    <div className="gw-page gw-crm-page">
+      <style>{CRM_CSS}</style>
+      <header className="gw-page-header">
+        <div>
+          <h1>영업 CRM</h1>
+          <p>업체 카드를 눌러 업체 페이지에서 관리합니다. 데이터는 노션과 연동됩니다.</p>
+        </div>
+      </header>
+
+      {notice && <div className="gw-notice" role="status">{notice}</div>}
+      {error && <div className="gw-notice gw-notice--warning" role="alert">{error}</div>}
+
+      {detail ? renderDetail() : (
+        <>
+          {data && (
+            <>
+              <div className="gw-crm-dash">
+                {stat('전체 업체', `${targets.length}곳`, () => { goTargets(''); setStageFilter(''); }, tab === 'targets' && !dueFilter && !stageFilter)}
+                {stat('연락 지연', `${overdue.length}곳`, () => goTargets(dueFilter === 'overdue' ? '' : 'overdue'), dueFilter === 'overdue', overdue.length > 0)}
+                {stat('오늘 연락', `${dueToday.length}곳`, () => goTargets(dueFilter === 'today' ? '' : 'today'), dueFilter === 'today')}
+                {stat('이번 주 연락', `${dueWeek.length}곳`, () => goTargets(dueFilter === 'week' ? '' : 'week'), dueFilter === 'week')}
+                {stat('예상 금액 합계', won(expectedSum), () => { goTargets(''); setSort('amount'); }, false)}
+                {stat('계약', `${rowsOf('contracts').length}건 · ${won(contractSum)}`, () => setTab('contracts'), tab === 'contracts')}
+                {stat('계약 완료율', `${doneRate}% (${doneCount}곳)`, () => { goTargets(''); setStageFilter('계약 완료'); }, stageFilter === '계약 완료')}
+              </div>
+              <div className="gw-crm-stages" aria-label="단계별 업체 수">
+                {stages.map((s) => {
+                  const count = targets.filter((r) => r.props['단계'] === s).length;
                   return (
-                    <td
-                      key={col}
-                      className={field?.editable ? 'gw-crm-editable' : undefined}
-                      title={field?.editable ? '눌러서 바로 편집' : undefined}
-                      onClick={(e) => {
-                        if (!field?.editable) return;
-                        if (e.target.closest('a')) return;
-                        if (editing?.rowId === row.id && editing?.col === col) return;
-                        e.stopPropagation();
-                        startEdit(row, col);
-                      }}
+                    <button
+                      key={s} type="button"
+                      className={`gw-crm-chip${stageFilter === s ? ' is-on' : ''}`}
+                      onClick={() => { setTab('targets'); setStageFilter(stageFilter === s ? '' : s); }}
                     >
-                      {renderCell(row, col)}
-                    </td>
+                      <i style={{ background: STAGE_COLORS[s] || '#475569' }} />{s} {count}
+                    </button>
                   );
                 })}
-              </tr>
+              </div>
+            </>
+          )}
+
+          <div className="gw-letter-tabs" role="tablist" aria-label="CRM 목록">
+            {TABS.map(([key, label]) => (
+              <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-on' : ''} onClick={() => setTab(key)}>
+                {label}
+              </button>
             ))}
-            {data && (
-              addingRow ? (
-                <tr className="gw-crm-newrow">
-                  <td className="gw-crm-check"></td>
-                  <td colSpan={columns.length}>
-                    <input
-                      autoFocus
-                      className="gw-crm-cell-edit"
-                      value={newTitle}
-                      disabled={busy}
-                      placeholder={`${titleNameOf(tab) || '제목'} 입력 후 Enter`}
-                      aria-label="새 항목 제목"
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      onBlur={createFromNewRow}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') { e.preventDefault(); createFromNewRow(); }
-                        if (e.key === 'Escape') { setAddingRow(false); setNewTitle(''); }
-                      }}
-                    />
-                  </td>
-                </tr>
-              ) : (
-                <tr className="gw-crm-newrow" onClick={() => setAddingRow(true)}>
-                  <td className="gw-crm-check">+</td>
-                  <td colSpan={columns.length}>
-                    {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 기록' : '+ 새 계약'}
-                  </td>
-                </tr>
-              )
+            <button type="button" onClick={load}>새로고침</button>
+          </div>
+
+          <button
+            type="button"
+            className="gw-crm-new"
+            onClick={() => openForm(tab)}
+          >
+            {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 진행 기록' : '+ 새 계약'}
+          </button>
+
+          {formPanel}
+
+          <div className="gw-crm-tools">
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="업체코드·업체명·담당자·연락처 검색" aria-label="검색" />
+            {tab === 'targets' && (
+              <>
+                <select value={stageFilter} onChange={(e) => setStageFilter(e.target.value)} aria-label="단계 필터">
+                  <option value="">단계 전체</option>
+                  {stages.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <select value={ownerFilter} onChange={(e) => setOwnerFilter(e.target.value)} aria-label="담당 직원 필터">
+                  <option value="">담당 전체</option>
+                  {owners.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </>
             )}
-          </tbody>
-        </table>
-      </div>
+            <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬">
+              <option value="due">다음 연락일 순</option>
+              <option value="recent">최근 수정 순</option>
+              <option value="name">이름 순</option>
+              <option value="amount">금액 순</option>
+            </select>
+            <button type="button" className="gw-secondary-button" onClick={exportCsv}>CSV</button>
+            <span className="gw-crm-small">{filtered.length}건</span>
+          </div>
+
+          {!data && <div className="gw-crm-empty">불러오는 중…</div>}
+          {data && filtered.length === 0 && <div className="gw-crm-empty">조건에 맞는 내용이 없습니다.</div>}
+          {tab === 'targets' ? (
+            <div className="gw-crm-cards">{filtered.map(renderCompanyCard)}</div>
+          ) : (
+            <div className="gw-crm-cards">{filtered.map((r) => renderItemCard(tab, r))}</div>
+          )}
+        </>
+      )}
     </div>
   );
 }
