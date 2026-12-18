@@ -1,6 +1,7 @@
 import { apiFetch } from '../lib/api.js';
 
 // 영업 CRM(노션 연동). 서버(api/routes/crm.js)가 노션 API를 대신 호출한다.
+// key: targets(업체 등록) | records(진행 기록) | contracts(계약 관리)
 async function call(path, options = {}) {
   const result = await apiFetch(`/crm${path}`, options);
   if (result.error) throw result.error;
@@ -8,6 +9,11 @@ async function call(path, options = {}) {
 }
 
 export const crmService = {
+  list: (key) => call(`/${key}`),
+  add: (key, input) => call(`/${key}`, { method: 'POST', body: input }),
+  update: (key, id, input) => call(`/${key}/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),
+  remove: (key, id) => call(`/${key}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // 기존 호출 호환
   targets: () => call('/targets'),
   addTarget: (input) => call('/targets', { method: 'POST', body: input }),
   updateTarget: (id, input) => call(`/targets/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),

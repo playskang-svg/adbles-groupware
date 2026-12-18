@@ -7,12 +7,14 @@ import { requireMember } from '../lib/auth.js';
 const NOTION_VERSION = '2025-09-03';
 // 노션 '애드블스 영업 CRM' 페이지 아래 데이터베이스 3개의 data source id.
 const SOURCES = {
-  targets: '6950afbb-bca0-42eb-8d4d-41a3df16e7e8', // 영업 타겟
+  targets: '6950afbb-bca0-42eb-8d4d-41a3df16e7e8', // 업체 등록(영업 타겟)
   records: 'c2b7c996-9b2a-4e81-a584-40d1995edb0d', // 진행 기록
   contracts: '63fc6d79-fb1e-459a-873e-ef1f69415258', // 계약 관리
 };
 const STAGES = ['발굴', '첫 연락', '상담·미팅', '제안·견적', '협상', '계약 완료', '보류', '실패'];
 const OWNERS = ['강석기', '최학규', '미배정'];
+// 화면에서 편집할 수 있는 노션 속성 타입. relation/people/formula/created_time 등은 읽기 전용이다.
+const EDITABLE = new Set(['title', 'rich_text', 'number', 'date', 'select', 'status', 'multi_select', 'checkbox', 'email', 'phone_number', 'url']);
 
 async function notion(env, path, { method = 'GET', body } = {}) {
   if (!env.NOTION_TOKEN) {
@@ -81,26 +83,80 @@ async function queryAll(env, sourceId) {
   return rows;
 }
 
-const richText = (text) => ({ rich_text: text ? [{ type: 'text', text: { content: String(text).slice(0, 2000) } }] : [] });
+// 데이터소스 스키마를 화면 입력칸용으로 정리한다. 제목 속성을 맨 앞에 둔다.
+async function schemaOf(env, sourceId) {
+  const data = await notion(env, `/data_sources/${sourceId}`);
+  const schema = Object.entries(data.properties || {}).map(([name, prop]) => ({
+    name,
+    type: prop.type,
+    editable: EDITABLE.has(prop.type),
+    options: (prop[prop.type]?.options || []).map((o) => o.name),
+  }));
+  schema.sort((a, b) => (a.type === 'title' ? -1 : b.type === 'title' ? 1 : 0));
+  return schema;
+}
 
-// 화면 입력 → 노션 속성. 아는 속성만 쓰고, 빈 값은 건드리지 않는다(수정 때).
-function targetProps(input, { partial = false } = {}) {
+const textValue = (value, max) => [{ type: 'text', text: { content: String(value).trim().slice(0, max) } }];
+
+// 화면 입력 → 노션 속성. 스키마에 있는 편집 가능 속성만 쓰고, 모르는 속성은 무시한다.
+// partial(수정)에서는 입력에 없는 속성을 건드리지 않고, 빈 값은 값을 지우는 것으로 본다.
+function toProps(schema, input, { partial = false } = {}) {
   const props = {};
-  const has = (k) => input[k] !== undefined && input[k] !== null && String(input[k]).trim() !== '';
-  if (!partial || has('고객사')) props['고객사'] = { title: [{ type: 'text', text: { content: String(input['고객사'] || '').trim().slice(0, 200) } }] };
-  if (has('단계')) {
-    if (!STAGES.includes(input['단계'])) fail(400, '단계 값이 올바르지 않습니다.', 'invalid_stage');
-    props['단계'] = { select: { name: input['단계'] } };
+  for (const field of schema) {
+    if (!field.editable || input[field.name] === undefined) continue;
+    const raw = input[field.name];
+    const value = raw === null ? '' : String(raw).trim();
+    switch (field.type) {
+      case 'title':
+        if (!value) {
+          if (!partial) fail(400, `${field.name}을(를) 적으세요.`, 'title_required');
+          break; // 수정 때 제목을 비우면 그대로 둔다.
+        }
+        props[field.name] = { title: textValue(value, 200) };
+        break;
+      case 'rich_text':
+        props[field.name] = { rich_text: value ? textValue(value, 2000) : [] };
+        break;
+      case 'number': {
+        if (!value) { props[field.name] = { number: null }; break; }
+        const num = Number(value.replace(/,/g, ''));
+        if (!Number.isFinite(num)) fail(400, `${field.name}은(는) 숫자로 적으세요.`, 'invalid_number');
+        props[field.name] = { number: num };
+        break;
+      }
+      case 'date':
+        if (value && !/^\d{4}-\d{2}-\d{2}/.test(value)) fail(400, `${field.name} 날짜가 올바르지 않습니다.`, 'invalid_date');
+        props[field.name] = { date: value ? { start: value.slice(0, 10) } : null };
+        break;
+      case 'select':
+      case 'status':
+        if (value && field.options.length && !field.options.includes(value)) {
+          fail(400, `${field.name} 값이 올바르지 않습니다.`, 'invalid_option');
+        }
+        props[field.name] = { [field.type]: value ? { name: value } : null };
+        break;
+      case 'multi_select': {
+        const names = value ? value.split(',').map((s) => s.trim()).filter(Boolean) : [];
+        const unknown = names.filter((n) => field.options.length && !field.options.includes(n));
+        if (unknown.length) fail(400, `${field.name} 값이 올바르지 않습니다: ${unknown.join(', ')}`, 'invalid_option');
+        props[field.name] = { multi_select: names.map((name) => ({ name })) };
+        break;
+      }
+      case 'checkbox':
+        props[field.name] = { checkbox: raw === true || value === '예' || value === 'true' };
+        break;
+      case 'email':
+      case 'phone_number':
+      case 'url':
+        props[field.name] = { [field.type]: value || null };
+        break;
+      default:
+        break;
+    }
   }
-  if (has('담당 직원')) {
-    if (!OWNERS.includes(input['담당 직원'])) fail(400, '담당 직원 값이 올바르지 않습니다.', 'invalid_owner');
-    props['담당 직원'] = { select: { name: input['담당 직원'] } };
-  }
-  if (input['다음 연락일'] !== undefined) {
-    props['다음 연락일'] = { date: input['다음 연락일'] ? { start: String(input['다음 연락일']).slice(0, 10) } : null };
-  }
-  for (const key of ['영업전략', '다음 할 일', '메모']) {
-    if (input[key] !== undefined) props[key] = richText(input[key]);
+  if (!partial) {
+    const title = schema.find((f) => f.type === 'title');
+    if (title && !props[title.name]) fail(400, `${title.name}을(를) 적으세요.`, 'title_required');
   }
   return props;
 }
@@ -108,41 +164,46 @@ function targetProps(input, { partial = false } = {}) {
 export function register(router) {
   const P = '/api/gw/crm';
 
-  router.add('GET', `${P}/targets`, async (ctx) => {
-    await requireMember(ctx);
-    return { rows: await queryAll(ctx.env, SOURCES.targets), stages: STAGES, owners: OWNERS };
-  });
-
-  router.add('POST', `${P}/targets`, async (ctx) => {
-    await requireMember(ctx);
-    const body = await ctx.body();
-    if (!String(body['고객사'] || '').trim()) fail(400, '고객사를 적으세요.', 'company_required');
-    const page = await notion(ctx.env, '/pages', {
-      method: 'POST',
-      body: { parent: { data_source_id: SOURCES.targets }, properties: targetProps(body) },
+  for (const [key, sourceId] of Object.entries(SOURCES)) {
+    router.add('GET', `${P}/${key}`, async (ctx) => {
+      await requireMember(ctx);
+      const [rows, schema] = await Promise.all([queryAll(ctx.env, sourceId), schemaOf(ctx.env, sourceId)]);
+      const extra = key === 'targets' ? { stages: STAGES, owners: OWNERS } : {};
+      return { rows, schema, ...extra };
     });
-    return toRow(page);
-  });
 
-  router.add('PATCH', `${P}/targets/:id`, async (ctx) => {
-    await requireMember(ctx);
-    const body = await ctx.body();
-    const properties = targetProps(body, { partial: true });
-    if (!Object.keys(properties).length) fail(400, '바꿀 내용이 없습니다.', 'nothing_to_update');
-    const page = await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, {
-      method: 'PATCH',
-      body: { properties },
+    router.add('POST', `${P}/${key}`, async (ctx) => {
+      await requireMember(ctx);
+      const body = await ctx.body();
+      const schema = await schemaOf(ctx.env, sourceId);
+      const page = await notion(ctx.env, '/pages', {
+        method: 'POST',
+        body: { parent: { data_source_id: sourceId }, properties: toProps(schema, body) },
+      });
+      return toRow(page);
     });
-    return toRow(page);
-  });
 
-  router.add('GET', `${P}/records`, async (ctx) => {
-    await requireMember(ctx);
-    return { rows: await queryAll(ctx.env, SOURCES.records) };
-  });
+    router.add('PATCH', `${P}/${key}/:id`, async (ctx) => {
+      await requireMember(ctx);
+      const body = await ctx.body();
+      const schema = await schemaOf(ctx.env, sourceId);
+      const properties = toProps(schema, body, { partial: true });
+      if (!Object.keys(properties).length) fail(400, '바꿀 내용이 없습니다.', 'nothing_to_update');
+      const page = await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, {
+        method: 'PATCH',
+        body: { properties },
+      });
+      return toRow(page);
+    });
 
-  router.add('GET', `${P}/contracts`, async (ctx) => {
-    await requireMember(ctx);
-    return { rows: await queryAll(ctx.env, SOURCES.contracts) };
-  });
+    // 삭제는 노션 휴지통으로 보내는 것이라 노션에서 되돌릴 수 있다.
+    router.add('DELETE', `${P}/${key}/:id`, async (ctx) => {
+      await requireMember(ctx);
+      await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, {
+        method: 'PATCH',
+        body: { archived: true },
+      });
+      return { ok: true, id: ctx.params.id };
+    });
+  }
 }
