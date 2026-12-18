@@ -61,8 +61,8 @@ const CSS = `
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;font-family:Pretendard,"Pretendard Variable","Noto Sans KR",system-ui,-apple-system,"Malgun Gothic",sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;word-break:keep-all}
 a{color:var(--teal)}.wrap{max-width:1040px;margin:0 auto;padding:0 18px}
 .top{background:var(--navy);color:#fff;position:sticky;top:0;z-index:5}.top .wrap{display:flex;align-items:center;gap:12px;min-height:60px}
-.logo{display:flex;align-items:center;gap:9px;color:#fff;text-decoration:none;font-weight:800;font-size:17px}.logo img{width:32px;height:32px;border-radius:8px}.logo small{display:block;font-weight:600;font-size:11px;color:#9fd8d4;letter-spacing:.04em}
-.top nav{margin-left:auto;display:flex;gap:8px;align-items:center}.top nav a{color:#dff3f2;text-decoration:none;font-size:14px;font-weight:700;padding:7px 10px;border-radius:8px}.top nav a.cta{background:var(--orange);color:#fff}
+.logo{display:flex;align-items:center;gap:9px;color:#fff;text-decoration:none;font-weight:800;font-size:17px;white-space:nowrap}.logo img{width:32px;height:32px;border-radius:8px}.logo small{display:block;font-weight:600;font-size:11px;color:#9fd8d4;letter-spacing:.04em}
+.top nav{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}.top nav a{color:#dff3f2;text-decoration:none;font-size:14px;font-weight:700;padding:7px 10px;border-radius:8px;white-space:nowrap}.top nav a.cta{background:var(--orange);color:#fff}.top nav a.home{border:1px solid #2b4a57}
 .hero{background:linear-gradient(160deg,#0b1d27,#10303d 60%,#0f4c53);color:#fff;padding:54px 0 46px}.hero h1{font-size:clamp(26px,5vw,40px);line-height:1.3;margin:0 0 14px}.hero h1 em{font-style:normal;color:var(--mint)}.hero p{color:#cfe3e6;font-size:16.5px;max-width:640px;margin:0 0 22px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:46px;padding:0 20px;border-radius:12px;border:0;background:var(--teal);color:#fff;font-weight:800;font-size:15px;text-decoration:none;cursor:pointer}.btn.orange{background:var(--orange)}.btn.ghost{background:transparent;border:1.5px solid #9fd8d4;color:#e8fbfa}.btn.line{background:#fff;color:var(--teal);border:1.5px solid var(--teal)}.btn:disabled{opacity:.5;cursor:not-allowed}.btn.sm{min-height:34px;padding:0 12px;font-size:13px;border-radius:9px}
 .row{display:flex;flex-wrap:wrap;gap:10px}
@@ -85,19 +85,19 @@ label.c{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:0 0 10
 .note{font-size:13px;color:var(--sub)}.muted{color:var(--sub)}
 details.card summary{cursor:pointer;font-weight:800}
 footer.ft{margin-top:40px;padding:26px 0 40px;border-top:1px solid var(--line);font-size:12.5px;color:var(--sub)}
-@media(max-width:760px){.steps{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}.top nav a.hide-m{display:none}.hero{padding:40px 0 34px}}
+@media(max-width:760px){.steps{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}.top nav a.hide-m{display:none}.hero{padding:40px 0 34px}.top .wrap{flex-wrap:wrap;padding-top:8px;padding-bottom:8px;row-gap:4px}.logo{font-size:15px}.logo small{display:none}.top nav a{font-size:13px;padding:6px 8px}}
 `;
 
 const FORM_JS = String.raw`document.querySelectorAll('form[data-api]').forEach(function(f){f.addEventListener('submit',async function(e){e.preventDefault();var b=f.querySelector('button[type=submit]'),m=f.querySelector('.msg');var d=Object.fromEntries(new FormData(f));f.querySelectorAll('input[type=checkbox]').forEach(function(c){d[c.name]=c.checked});if(f.dataset.confirm&&!confirm(f.dataset.confirm))return;if(m){m.textContent='';m.className='msg'}if(b)b.disabled=true;try{var r=await fetch(f.dataset.api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});var j=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(j.error||'잠시 뒤 다시 시도해 주세요.');if(j.message&&m){m.textContent=j.message;m.className='msg ok'}if(j.next)location.href=j.next;else if(!j.message)location.reload()}catch(x){if(m){m.textContent=x.message;m.className='msg err'}}finally{if(b)b.disabled=false}})});document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',async function(){try{await navigator.clipboard.writeText(b.dataset.copy);var t=b.textContent;b.textContent='복사됨';setTimeout(function(){b.textContent=t},1400)}catch(x){prompt('아래 주소를 복사하세요',b.dataset.copy)}})});`;
 
 function shell(base, title, body, { partner = null, index = false, desc = '' } = {}) {
-  const nav = partner
+  const nav = `<a href="https://adbles.com/" class="home">애드블스 홈페이지</a>` + (partner
     ? `<a href="${base}/dashboard">내 대시보드</a><a href="${base}/logout">로그아웃</a>`
-    : `<a href="${base}/login">로그인</a><a href="${base}/join" class="cta">파트너 가입</a>`;
+    : `<a href="${base}/login">로그인</a><a href="${base}/join" class="cta">파트너 가입</a>`);
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} | 애드블스 파트너</title>${desc ? `<meta name="description" content="${esc(desc)}">` : ''}
-${index ? '' : '<meta name="robots" content="noindex">'}<link rel="icon" href="https://adbles.com/favicon.svg"><style>${CSS}</style></head><body>
-<header class="top"><div class="wrap"><a class="logo" href="${base || '/'}"><img src="https://adbles.com/brand-mark-v2.png" alt=""><span>애드블스 파트너<small>ADBLES PARTNERS</small></span></a><nav>${nav}</nav></div></header>
+${index ? '' : '<meta name="robots" content="noindex">'}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>${CSS}</style></head><body>
+<header class="top"><div class="wrap"><a class="logo" href="${base || '/'}"><img src="/favicon.svg" alt=""><span>애드블스 파트너<small>ADBLES PARTNERS</small></span></a><nav>${nav}</nav></div></header>
 ${body}
 <footer class="ft"><div class="wrap">애드블스 · 대표 박서희 · 사업자등록번호 479-93-02093 · 문의 <a href="mailto:contact@adbles.com">contact@adbles.com</a> · <a href="${base}/terms">파트너 약관</a> · <a href="https://adbles.com/">adbles.com</a></div></footer>
 <script>${FORM_JS}</script></body></html>`;
