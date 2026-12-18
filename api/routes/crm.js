@@ -13,8 +13,9 @@ const SOURCES = {
 };
 const STAGES = ['발굴', '첫 연락', '상담·미팅', '제안·견적', '협상', '계약 완료', '보류', '실패'];
 const OWNERS = ['강석기', '최학규', '미배정'];
-// 화면에서 편집할 수 있는 노션 속성 타입. relation/people/formula/created_time 등은 읽기 전용이다.
-const EDITABLE = new Set(['title', 'rich_text', 'number', 'date', 'select', 'status', 'multi_select', 'checkbox', 'email', 'phone_number', 'url']);
+// 화면에서 편집할 수 있는 노션 속성 타입. people/formula/created_time 등은 읽기 전용이다.
+const EDITABLE = new Set(['title', 'rich_text', 'number', 'date', 'select', 'status', 'multi_select', 'checkbox', 'email', 'phone_number', 'url', 'relation']);
+const SOURCE_BY_ID = Object.fromEntries(Object.entries(SOURCES).map(([k, v]) => [v, k]));
 
 async function notion(env, path, { method = 'GET', body } = {}) {
   if (!env.NOTION_TOKEN) {
@@ -65,8 +66,12 @@ function plain(prop) {
 
 const toRow = (page) => {
   const props = {};
-  for (const [name, prop] of Object.entries(page.properties || {})) props[name] = plain(prop);
-  return { id: page.id, url: page.url, props };
+  const relations = {};
+  for (const [name, prop] of Object.entries(page.properties || {})) {
+    props[name] = plain(prop);
+    if (prop.type === 'relation') relations[name] = (prop.relation || []).map((r) => r.id);
+  }
+  return { id: page.id, url: page.url, props, relations, lastEdited: page.last_edited_time || '', created: page.created_time || '' };
 };
 
 async function queryAll(env, sourceId) {
@@ -91,6 +96,10 @@ async function schemaOf(env, sourceId) {
     type: prop.type,
     editable: EDITABLE.has(prop.type),
     options: (prop[prop.type]?.options || []).map((o) => o.name),
+    // relation 대상: 데이터소스 id를 우리 키(targets 등)로 바꾸고, 모르면 업체 등록으로 본다.
+    relationKey: prop.type === 'relation'
+      ? (SOURCE_BY_ID[prop.relation?.data_source_id] || SOURCE_BY_ID[prop.relation?.database_id] || 'targets')
+      : undefined,
   }));
   schema.sort((a, b) => (a.type === 'title' ? -1 : b.type === 'title' ? 1 : 0));
   return schema;
@@ -105,7 +114,7 @@ function toProps(schema, input, { partial = false } = {}) {
   for (const field of schema) {
     if (!field.editable || input[field.name] === undefined) continue;
     const raw = input[field.name];
-    const value = raw === null ? '' : String(raw).trim();
+    const value = raw === null ? '' : Array.isArray(raw) ? raw.join(',') : String(raw).trim();
     switch (field.type) {
       case 'title':
         if (!value) {
@@ -150,6 +159,12 @@ function toProps(schema, input, { partial = false } = {}) {
       case 'url':
         props[field.name] = { [field.type]: value || null };
         break;
+      case 'relation': {
+        const ids = (Array.isArray(raw) ? raw : value.split(','))
+          .map((v) => String(v).trim()).filter(Boolean);
+        props[field.name] = { relation: ids.map((id) => ({ id })) };
+        break;
+      }
       default:
         break;
     }
@@ -207,3 +222,4 @@ export function register(router) {
     });
   }
 }
+
