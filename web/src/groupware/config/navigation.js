@@ -25,6 +25,7 @@ const TRAIL_RULES = [
   [/^\/webmail$/, ['이메일', null]],
   [/^\/talk(\/.*)?$/, ['그룹톡', null]],
   [/^\/letters$/, ['사내레터', null]],
+  [/^\/crm$/, ['영업 CRM', null]],
   [/^\/profile$/, ['내 프로필', null]],
 ];
 
