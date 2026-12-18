@@ -8804,3 +8804,29 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
   body.groupware-root .gw-topbar .gw-topbar-title .gw-brand-copy { display: none; }
   .gw-topbar-tools { gap: 5px !important; }
 }
+/* 2026-12-18 대표 지시: 대시보드 맨 위 메일·그룹톡·CRM 큰 버튼(CRM은 노션 새 창) */
+.gw-quickwrap { margin: 0 0 14px; }
+.gw-quickbar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.gw-quick { position: relative; display: flex; align-items: center; gap: 12px; min-height: 68px; padding: 12px 16px; border: 1px solid #d3dfe2; border-radius: 16px; background: #fff; color: #23343b; text-decoration: none; box-shadow: 0 1px 2px rgba(19, 35, 43, .06); transition: border-color .15s, background .15s, transform .15s; }
+.gw-quick:hover { border-color: #2e4753; background: #f6f9fa; transform: translateY(-1px); }
+.gw-quick:focus-visible { outline: 3px solid rgba(46, 71, 83, .35); outline-offset: 2px; }
+.gw-quick-icon { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: #eef5f6; color: #2e4753; }
+.gw-quick-icon svg { width: 22px; height: 22px; }
+.gw-quick--mail .gw-quick-icon { background: #e8f1fb; color: #1f5fa8; }
+.gw-quick--talk .gw-quick-icon { background: #e7f6ee; color: #1d7a4b; }
+.gw-quick--crm .gw-quick-icon { background: #f2ecfb; color: #6a3fb0; }
+.gw-quick-text { display: flex; flex-direction: column; min-width: 0; }
+.gw-quick-text strong { font-size: 16px; font-weight: 800; line-height: 1.25; }
+.gw-quick-text small { margin-top: 3px; color: #5b6d74; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gw-quick-badge { position: absolute; top: 10px; right: 12px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #e5484d; color: #fff; font-size: 12px; font-weight: 800; line-height: 22px; text-align: center; }
+.gw-quickbar-note { margin: 8px 2px 0; color: #6b7c83; font-size: 12px; line-height: 1.5; }
+@media (max-width: 640px) {
+  .gw-quickbar { gap: 8px; }
+  .gw-quick { flex-direction: column; justify-content: center; gap: 6px; min-height: 92px; padding: 12px 6px 10px; text-align: center; }
+  .gw-quick-text { align-items: center; }
+  .gw-quick-text strong { font-size: 14px; }
+  .gw-quick-text small { font-size: 11px; white-space: normal; }
+  .gw-quick-badge { top: 6px; right: 6px; min-width: 20px; height: 20px; font-size: 11px; line-height: 20px; }
+}
+/* 모바일 메뉴 소통 칸: 이메일·그룹톡·CRM 세 칸 */
+.gw-mnav-comm { grid-template-columns: repeat(3, 1fr); }

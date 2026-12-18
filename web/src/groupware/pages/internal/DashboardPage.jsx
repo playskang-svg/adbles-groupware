@@ -8,6 +8,44 @@ import ProfileCard from '../../components/profile/ProfileCard.jsx';
 import BoardCardArt, { boardCardKind } from '../../components/BoardCardArt.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { youTubeThumbnail } from '../../components/editor/YouTubeEmbed.js';
+import { useTalkUnreadShared, useWebmailUnread } from '../../context/ChatLauncherContext.jsx';
+import { CRM_ACCOUNT, CRM_URL } from '../../config/quickLinks.js';
+
+// 대시보드 맨 위 바로가기: 메일, 그룹톡(사내 메신저), 영업 CRM(노션, 새 창).
+// 안 읽은 수는 상단(AppShell)이 센 값을 같이 쓴다.
+function QuickIcon({ kind }) {
+  const common = { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' };
+  if (kind === 'mail') return <svg {...common}><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></svg>;
+  if (kind === 'talk') return <svg {...common}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z" /><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" /></svg>;
+  return <svg {...common}><rect x="3" y="7" width="18" height="13" rx="2.5" /><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7" /><path d="M3 12.5h18" /><path d="M11 12.5v1.5h2v-1.5" /></svg>;
+}
+
+function DashboardQuickBar() {
+  const mail = useWebmailUnread();
+  const talk = useTalkUnreadShared();
+  const badge = (n) => n > 0 && <b className="gw-quick-badge">{n > 99 ? '99+' : n}</b>;
+  return (
+    <section className="gw-quickwrap" aria-label="메일·그룹톡·CRM 바로가기">
+      <div className="gw-quickbar">
+        <Link className="gw-quick gw-quick--mail" to="/webmail" aria-label={mail > 0 ? `메일, 안 읽은 메일 ${mail}통` : '메일'}>
+          <span className="gw-quick-icon"><QuickIcon kind="mail" /></span>
+          <span className="gw-quick-text"><strong>메일</strong><small>{mail > 0 ? `안 읽은 메일 ${mail}통` : '개인메일 · 영업메일'}</small></span>
+          {badge(mail)}
+        </Link>
+        <Link className="gw-quick gw-quick--talk" to="/talk" aria-label={talk > 0 ? `그룹톡, 안 읽은 메시지 ${talk}개` : '그룹톡'}>
+          <span className="gw-quick-icon"><QuickIcon kind="talk" /></span>
+          <span className="gw-quick-text"><strong>그룹톡</strong><small>{talk > 0 ? `안 읽은 메시지 ${talk}개` : '사내 메신저'}</small></span>
+          {badge(talk)}
+        </Link>
+        <a className="gw-quick gw-quick--crm" href={CRM_URL} target="_blank" rel="noopener noreferrer" aria-label="영업 CRM, 노션 새 창">
+          <span className="gw-quick-icon"><QuickIcon kind="crm" /></span>
+          <span className="gw-quick-text"><strong>영업 CRM</strong><small>노션에서 열기 · 새 창</small></span>
+        </a>
+      </div>
+      <p className="gw-quickbar-note">CRM은 노션에서 열립니다. 로그인 화면이 나오면 {CRM_ACCOUNT} 계정으로 로그인하고, 인증 코드는 메일 › 영업메일함에서 확인하세요.</p>
+    </section>
+  );
+}
 
 // 홈 화면에 내보내지 않는 위젯.
 //   앞의 셋 — 홈 화면 위쪽이 직접 그린다. 위젯으로 또 그리면 같은 목록이 한
@@ -308,6 +346,7 @@ export default function DashboardPage() {
 
   return (
     <article className="gw-page gw-dashboard-page" aria-label="대시보드">
+      <DashboardQuickBar />
       <ProfileCard />
 
       <div className="gw-panel gw-panel--feeds">

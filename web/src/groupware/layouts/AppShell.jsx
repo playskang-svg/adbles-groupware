@@ -10,6 +10,7 @@ import { searchEmployees } from '../services/directoryService.js';
 import { getRouteTrail, GROUPWARE_NAVIGATION } from '../config/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { usePollWebmail, useTalkUnread, useWebmailUnread } from '../context/ChatLauncherContext.jsx';
+import { CRM_URL } from '../config/quickLinks.js';
 
 // 왼쪽 사이드바는 없앴다. 메뉴를 세로로 길게 늘어놓는 대신 대시보드의 박스가
 // 이동 경로가 된다. 어디로 갈 수 있는지는 시스템 관리자가 대시보드 구성으로 정한다.
@@ -174,6 +175,7 @@ function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0 }) {
                   </Link>
                 );
               })}
+              <a href={CRM_URL} target="_blank" rel="noopener noreferrer" aria-label="영업 CRM, 노션 새 창"><CommIcon kind="crm" />CRM</a>
             </div>
             <ul className="gw-mnav-list">
               {items.map((item) => {
@@ -371,6 +373,9 @@ function RouteBar() {
 const COMM_ITEMS = [['/webmail', 'mail', '이메일'], ['/talk', 'talk', '그룹톡']];
 
 function CommIcon({ kind }) {
+  if (kind === 'crm') {
+    return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="7" width="18" height="13" rx="2.5" /><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7" /><path d="M3 12.5h18" /><path d="M11 12.5v1.5h2v-1.5" /></svg>;
+  }
   if (kind === 'mail') {
     return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></svg>;
   }
@@ -380,7 +385,7 @@ function CommIcon({ kind }) {
 function TopComm({ where, webmail = 0, talk = 0 }) {
   const location = useLocation();
   return (
-    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label="이메일·그룹톡 바로가기">
+    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·그룹톡·CRM 바로가기' : '이메일·그룹톡 바로가기'}>
       {COMM_ITEMS.map(([to, kind, label]) => {
         const n = kind === 'mail' ? webmail : talk;
         const what = kind === 'mail' ? '메일' : '메시지';
@@ -393,6 +398,13 @@ function TopComm({ where, webmail = 0, talk = 0 }) {
           </Link>
         );
       })}
+      {/* 휴대폰 상단은 자리가 좁어 CRM 은 메뉴와 대시보드 바로가기에만 둔다 */}
+      {where === 'desk' && (
+        <a href={CRM_URL} target="_blank" rel="noopener noreferrer" className="gw-topcomm-crm" title="영업 CRM (노션, 새 창)" aria-label="영업 CRM, 노션 새 창">
+          <CommIcon kind="crm" />
+          <span className="gw-topcomm-label">CRM</span>
+        </a>
+      )}
     </nav>
   );
 }

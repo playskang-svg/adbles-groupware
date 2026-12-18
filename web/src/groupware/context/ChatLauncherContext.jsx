@@ -39,14 +39,33 @@ export function useChatLauncher() {
   }, [navigate]);
 }
 
-// 그룹톡 안 읽은 메시지 수. 새 메시지가 오거나 방을 읽으면 다시 센다.
+// 상단(AppShell)이 센 그룹톡 안 읽은 수를 다른 화면(대시보드 바로가기)이 같이 쓴다.
+// 화면마다 따로 세면 서버 요청과 실시간 구독이 두 벌이 된다.
+const TALK_UNREAD_COUNT_EVENT = 'gw:talk-unread-count';
+let lastTalkUnread = 0;
+export function useTalkUnreadShared() {
+  const [count, setCount] = useState(lastTalkUnread);
+  useEffect(() => {
+    const on = (e) => setCount(typeof e.detail === 'number' ? e.detail : lastTalkUnread);
+    window.addEventListener(TALK_UNREAD_COUNT_EVENT, on);
+    return () => window.removeEventListener(TALK_UNREAD_COUNT_EVENT, on);
+  }, []);
+  return count;
+}
+
+// 그룹톡 안 읽은 메시지 수. 새 메시지가 오거나 방을 읽으면 다시 센다. AppShell 에서 한 번만 부른다.
 export function useTalkUnread() {
   const { user, status } = useAuth();
   const [count, setCount] = useState(0);
   useEffect(() => {
     if (status !== 'approved' || !user?.id) return undefined;
     let alive = true;
-    const refresh = () => chatService.unreadTotal().then((n) => alive && setCount(n)).catch(() => {});
+    const refresh = () => chatService.unreadTotal().then((n) => {
+      if (!alive) return;
+      setCount(n);
+      lastTalkUnread = n;
+      window.dispatchEvent(new CustomEvent(TALK_UNREAD_COUNT_EVENT, { detail: n }));
+    }).catch(() => {});
     refresh();
     const channel = chatService.subscribe(user.id, { onMessage: refresh });
     window.addEventListener(TALK_UNREAD_CHANGED_EVENT, refresh);
