@@ -818,7 +818,7 @@ export default function WebmailPage() {
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   };
 
-  // 개인메일 ↔ 영업메일(공용) 전환: 주소의 ?box= 로 정한다.
+  // 개인메일 ↔ 공용메일 전환: 주소의 ?box= 로 정한다.
   const mbox = params.get('box') || '';
   setMailBox(mbox);
   const withBox = (p) => { if (mbox) p.set('box', mbox); return p; };
@@ -886,7 +886,7 @@ export default function WebmailPage() {
 
   if (error && !status) return <div className="gw-wm-gate"><p className="gw-wm-error">{error}</p></div>;
   if (!status) return <div className="gw-wm-gate"><p className="gw-wm-empty">메일을 여는 중…</p></div>;
-  if (!status.linked) return mbox ? <div className="gw-wm-gate">{boxSwitch}<p>영업메일이 아직 연결되지 않았습니다. 메일 관리자에게 문의하세요.</p></div> : <LinkGate status={status} />;
+  if (!status.linked) return mbox ? <div className="gw-wm-gate">{boxSwitch}<p>공용메일이 아직 연결되지 않았습니다. 메일 관리자에게 문의하세요.</p></div> : <LinkGate status={status} />;
 
   const quota = boxes?.quota;
   const quotaPct = quota?.limitKb ? Math.min(100, (quota.usedKb / quota.limitKb) * 100) : 0;
