@@ -41,7 +41,7 @@ function DashboardQuickBar() {
           <span className="gw-quick-text"><strong>영업 CRM</strong><small>그룹웨어에서 열기</small></span>
         </Link>
       </div>
-      <p className="gw-quickbar-note">CRM은 그룹웨어 안에서 열립니다. 화면이 비어 있으면 노션 페이지 공유 설정(웹에 공유·보기 전용)이 필요합니다.</p>
+      <p className="gw-quickbar-note">CRM은 그룹웨어 안에서 열립니다. 노션 로그인은 필요 없습니다.</p>
     </section>
   );
 }

@@ -8905,3 +8905,13 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
 .gw-crm-page { display: grid; gap: 12px; align-content: start; }
 .gw-crm-frame { width: 100%; height: calc(100vh - 220px); min-height: 480px; border: 1px solid var(--gw-border); border-radius: 16px; background: #fff; }
 .gw-crm-note { margin: 0; color: var(--gw-muted); font-size: 12.5px; line-height: 1.6; word-break: keep-all; }
+.gw-crm-add { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; padding: 16px; border: 1px solid var(--gw-border); border-radius: 16px; background: var(--gw-surface); }
+.gw-crm-add label { display: grid; gap: 5px; font-size: 12.5px; font-weight: 700; color: var(--gw-muted); }
+.gw-crm-add input, .gw-crm-add select { padding: 9px 11px; border: 1px solid var(--gw-border); border-radius: 10px; font: inherit; font-size: 14px; color: var(--gw-navy-950); }
+.gw-crm-add-wide { grid-column: span 2; }
+.gw-crm-tablewrap { overflow-x: auto; border: 1px solid var(--gw-border); border-radius: 16px; background: var(--gw-surface); }
+.gw-crm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.gw-crm-table th, .gw-crm-table td { padding: 10px 12px; border-bottom: 1px solid var(--gw-border); text-align: left; vertical-align: top; word-break: keep-all; }
+.gw-crm-table th { background: #f3f7f8; color: var(--gw-muted); font-size: 12px; white-space: nowrap; }
+.gw-crm-table td:first-child { font-weight: 700; color: var(--gw-navy-950); }
+.gw-crm-table select, .gw-crm-table input { max-width: 180px; padding: 6px 8px; border: 1px solid var(--gw-border); border-radius: 8px; font: inherit; font-size: 13px; }
