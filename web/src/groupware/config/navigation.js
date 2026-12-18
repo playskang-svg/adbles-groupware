@@ -4,6 +4,7 @@ export const GROUPWARE_NAVIGATION = [
   { key: 'boards', label: '게시판', path: '/boards' },
   { key: 'mail', label: '이메일', path: '/webmail' },
   { key: 'talk', label: '그룹톡', path: '/talk' },
+  { key: 'letters', label: '사내레터', path: '/letters' },
   { key: 'organization', label: '조직도', path: '/organization' },
   { key: 'admin', label: '관리자', path: '/admin', requiredPermission: 'admin.access' },
 ];
@@ -23,6 +24,7 @@ const TRAIL_RULES = [
   [/^\/organization$/, ['조직도', null]],
   [/^\/webmail$/, ['이메일', null]],
   [/^\/talk(\/.*)?$/, ['그룹톡', null]],
+  [/^\/letters$/, ['사내레터', null]],
   [/^\/profile$/, ['내 프로필', null]],
 ];
 
