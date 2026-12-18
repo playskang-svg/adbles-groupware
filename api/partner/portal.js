@@ -96,8 +96,8 @@ function shell(base, title, body, { partner = null, index = false, desc = '' } =
     : `<a href="${base}/login">로그인</a><a href="${base}/join" class="cta">파트너 가입</a>`);
   const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} | 애드블스 파트너</title>${desc ? `<meta name="description" content="${esc(desc)}">` : ''}
-${index ? '' : '<meta name="robots" content="noindex">'}<link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>${CSS}</style></head><body>
-<header class="top"><div class="wrap"><a class="logo" href="${base || '/'}"><img src="/favicon.svg" alt=""><span>애드블스 파트너<small>ADBLES PARTNERS</small></span></a><nav>${nav}</nav></div></header>
+${index ? '' : '<meta name="robots" content="noindex">'}<link rel="icon" href="https://gw.adbles.com/favicon.svg" type="image/svg+xml"><style>${CSS}</style></head><body>
+<header class="top"><div class="wrap"><a class="logo" href="${base || '/'}"><img src="https://gw.adbles.com/favicon.svg" alt=""><span>애드블스 파트너<small>ADBLES PARTNERS</small></span></a><nav>${nav}</nav></div></header>
 ${body}
 <footer class="ft"><div class="wrap">애드블스 · 대표 박서희 · 사업자등록번호 479-93-02093 · 문의 <a href="mailto:contact@adbles.com">contact@adbles.com</a> · <a href="${base}/terms">파트너 약관</a> · <a href="https://adbles.com/">adbles.com</a></div></footer>
 <script>${FORM_JS}</script></body></html>`;
