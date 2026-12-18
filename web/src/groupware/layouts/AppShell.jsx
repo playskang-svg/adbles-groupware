@@ -204,6 +204,7 @@ function TopSearch() {
   const [term, setTerm] = useState('');
   const [people, setPeople] = useState([]);
   const [listOpen, setListOpen] = useState(false);
+  const [picked, setPicked] = useState(null);
   const inputRef = useRef(null);
   const formRef = useRef(null);
 
