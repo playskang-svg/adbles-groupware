@@ -13,6 +13,11 @@
   ],
   // R2(파일 저장소)는 psaksg 계정에서 아직 켜지지 않음(2026-12-17). 대시보드에서 R2 를 켠 뒤 아래 주석을 풀고 다시 배포.
   // "r2_buckets": [ { "binding": "FILES", "bucket_name": "adbles-groupware-files" } ],
+  // 그룹톡 첨부(R2 가 꺼져 있는 동안 KV 에 30일 만료로 둔다). R2 를 켜면 FILES 를 먼저 쓴다.
+  "kv_namespaces": [ { "binding": "CHAT_FILES", "id": "534c8086b74443599da8faaa712507b9" } ],
+  // 그룹톡 실시간 허브(Durable Object, SQLite 백엔드라 무료 요금제에서 쓸 수 있다).
+  "durable_objects": { "bindings": [ { "name": "PRESENCE_HUB", "class_name": "PresenceHub" } ] },
+  "migrations": [ { "tag": "v1-presence-hub", "new_sqlite_classes": ["PresenceHub"] } ],
   // partner.adbles.com: 파트너 포털(api/partner/portal.js). 비밀값 PARTNER_HOOK_KEY(web.adbles.com 프록시와 같은 값).
   "routes": [ { "pattern": "gw.adbles.com", "custom_domain": true }, { "pattern": "partner.adbles.com", "custom_domain": true } ],
   "assets": {

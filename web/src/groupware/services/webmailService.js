@@ -20,8 +20,9 @@ const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== 
 let lastUnread = 0;
 export const getWebmailUnread = () => lastUnread;
 // 안 읽은 수가 바뀔 때만 알린다(같은 값으로 다시 알리면 화면이 메일함을 또 불러 끊임없이 돈다).
-export function announceWebmailUnread(n) {
-  if (mailBox) return; // 공용 메일함의 수는 상단 내 메일 배지에 섞지 않는다
+// personal: 개인메일함에서 센 값임이 확실할 때(check 는 X-Mail-Box 없이 부르므로 늘 개인메일).
+export function announceWebmailUnread(n, { personal = false } = {}) {
+  if (mailBox && !personal) return; // 공용 메일함의 수는 상단 내 메일 배지에 섞지 않는다
   if (typeof n !== 'number' || n === lastUnread) return;
   lastUnread = n;
   window.dispatchEvent(new CustomEvent(WEBMAIL_UNREAD_EVENT, { detail: lastUnread }));
@@ -38,7 +39,7 @@ export const webmailService = {
     const result = await apiFetch('/webmail/check', { method: 'POST', body: { force } });
     if (result.error) throw result.error;
     const r = result.data;
-    if (r?.linked) announceWebmailUnread(r.unseen ?? 0);
+    if (r?.linked) announceWebmailUnread(r.unseen ?? 0, { personal: true });
     return r;
   },
   async folders() {

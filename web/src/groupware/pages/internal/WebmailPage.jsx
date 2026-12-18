@@ -730,7 +730,7 @@ export function Compose({ mode, srcFolder, srcUid, presetTo, status, roles, onDo
       {initial === null
         ? <p className="gw-wm-empty">원본 메일을 불러오는 중…</p>
         : <MailEditor key={`${mode}-${srcUid}-${initial.length}`} initialHtml={initial} onChange={(v) => { if (html && v !== html) dirty.current = true; setHtml(v); }} onError={setError} minHeight={300} />}
-      <p className="gw-wm-help">보내는 사람: {profile?.name ? `${profile.name} ` : ''}&lt;{status.email}&gt; · Ctrl+Enter 로 보내기</p>
+      <p className="gw-wm-help">보내는 사람: {(status.box ? status.label : profile?.name) ? `${status.box ? status.label : profile.name} ` : ''}&lt;{status.email}&gt; · Ctrl+Enter 로 보내기</p>
     </form>
   );
 }

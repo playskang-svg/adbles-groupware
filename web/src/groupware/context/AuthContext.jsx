@@ -9,6 +9,7 @@ import {
   updatePassword,
 } from '../services/authService.js';
 import { getIdentity } from '../services/membershipService.js';
+import { touchPresence } from '../services/presenceService.js';
 
 // 하트비트 간격. 서버가 접속 중으로 인정하는 창(3분)보다 짧아야, 한 번 놓쳐도
 // 다음 번에 다시 "접속 중"으로 잡힌다.
@@ -157,7 +158,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (authState.status !== 'approved') return undefined;
     let active = true;
-    const beat = () => { if (active) undefined; };
+    const beat = () => { if (active) touchPresence().catch(() => {}); };
     beat();
     const timer = window.setInterval(beat, PRESENCE_INTERVAL_MS);
     return () => { active = false; window.clearInterval(timer); };

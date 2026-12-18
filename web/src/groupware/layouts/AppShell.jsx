@@ -9,7 +9,7 @@ import EmployeeProfileDialog from '../components/profile/EmployeeProfileDialog.j
 import { searchEmployees } from '../services/directoryService.js';
 import { getRouteTrail, GROUPWARE_NAVIGATION } from '../config/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import { WEBMAIL_UNREAD_EVENT, getWebmailUnread, webmailService } from '../services/webmailService.js';
+import { usePollWebmail, useTalkUnread, useWebmailUnread } from '../context/ChatLauncherContext.jsx';
 
 // 왼쪽 사이드바는 없앴다. 메뉴를 세로로 길게 늘어놓는 대신 대시보드의 박스가
 // 이동 경로가 된다. 어디로 갈 수 있는지는 시스템 관리자가 대시보드 구성으로 정한다.
@@ -24,6 +24,10 @@ export default function AppShell() {
   const navigate = useNavigate();
   const [signOutError, setSignOutError] = useState('');
   const isSuperAdmin = auth.activeRole === 'super_admin';
+  // 상단 이메일·그룹톡 버튼의 안 읽은 수(한 번만 세서 데스크탑·모바일 버튼과 메뉴가 같이 쓴다)
+  usePollWebmail();
+  const webmailUnread = useWebmailUnread();
+  const talkUnread = useTalkUnread();
 
 
 
@@ -39,10 +43,11 @@ export default function AppShell() {
             {/* 그룹웨어 홈은 오른쪽 집 모양 단추가 맡는다(로고 옆 모니터 단추는 모바일에서 무엇인지 알 수 없어 뻐다, 2026-12-07). */}
           </div>
           <TopWeather />
+          <TopComm where="desk" webmail={webmailUnread} talk={talkUnread} />
           <div className="gw-topbar-tools" aria-label="사용자와 업무 도구">
+            <TopComm where="mobile" webmail={webmailUnread} talk={talkUnread} />
             <TopSearch />
             <TopClock />
-            <TopMailButton />
             <Link className="gw-site-home-button gw-gw-home-button" to="/dashboard" title="그룹웨어 홈" aria-label="그룹웨어 홈">
               <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11 12 4l9 7" /><path d="M6 10v9h12v-9" /></svg>
               <span className="gw-tool-label">홈</span>
@@ -58,7 +63,7 @@ export default function AppShell() {
               </Link>
             )}
             <UserAccountMenu onSignOutError={setSignOutError} />
-            <MobileMenu isSuperAdmin={isSuperAdmin} />
+            <MobileMenu isSuperAdmin={isSuperAdmin} webmail={webmailUnread} talk={talkUnread} />
           </div>
         </header>
         <main className="gw-content" id="groupware-content" tabIndex="-1">
@@ -119,10 +124,11 @@ function TopWeather() {
 // 좁은 화면에서는 입력칸을 접고 돋보기만 남긴다. 누르면 펼쳐지며 커서가
 // 들어간다 — 접힌 채로는 무엇을 하는 버튼인지 알 수 없으니 aria-label 을 둔다.
 // 모바일 주메뉴(햄버거). 좁은 화면(760px 이하)에서는 상단 아이콘을 여기로 모은다(2026-12-07 대표 지시).
-const MENU_ICONS = { dashboard: '🏠', organization: '👥', boards: '📋', mail: '📬', admin: '🛡️' };
-const MENU_ORDER = ['dashboard', 'mail', 'boards', 'organization'];
+const MENU_ICONS = { dashboard: '🏠', organization: '👥', boards: '📋', admin: '🛡️' };
+// 이메일·그룹톡은 메뉴 맨 위 소통 칸(gw-mnav-comm)에 따로 둔다.
+const MENU_ORDER = ['dashboard', 'boards', 'organization'];
 
-function MobileMenu({ isSuperAdmin }) {
+function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0 }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -146,6 +152,7 @@ function MobileMenu({ isSuperAdmin }) {
     <>
       <button type="button" className="gw-mnav-toggle" onClick={() => setOpen(true)} aria-label="전체 메뉴 열기" aria-expanded={open} aria-controls="gw-mnav">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        {(webmail + talk) > 0 && <span className="gw-mnav-dot" aria-hidden="true" />}
       </button>
       {open && createPortal(
         <div className="gw-mnav" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
@@ -158,6 +165,16 @@ function MobileMenu({ isSuperAdmin }) {
               <input type="search" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="게시글·직원 검색" aria-label="검색어" />
               <button type="submit" aria-label="검색">🔍</button>
             </form>
+            <div className="gw-mnav-comm">
+              {COMM_ITEMS.map(([to, kind, text]) => {
+                const n = kind === 'mail' ? webmail : talk;
+                return (
+                  <Link key={to} to={to} className={location.pathname.startsWith(to) ? 'is-active' : undefined}>
+                    <CommIcon kind={kind} />{text}{n > 0 && <b>{n > 99 ? '99+' : n}</b>}
+                  </Link>
+                );
+              })}
+            </div>
             <ul className="gw-mnav-list">
               {items.map((item) => {
                 const inner = <><span aria-hidden="true">{MENU_ICONS[item.key] || '•'}</span>{label(item)}</>;
@@ -349,21 +366,33 @@ function RouteBar() {
 }
 
 
-// 상단 📬: 회사 메일 안 읽은 수. 화면이 열린 동안 1분마다 받은메일함을 확인한다(메일 계정이 연결된 직원만 숫자가 뜬다).
-function TopMailButton() {
-  const [count, setCount] = useState(getWebmailUnread());
-  useEffect(() => {
-    const on = (e) => setCount(typeof e.detail === 'number' ? e.detail : getWebmailUnread());
-    window.addEventListener(WEBMAIL_UNREAD_EVENT, on);
-    const tick = () => { if (document.visibilityState === 'visible') webmailService.check().catch(() => {}); };
-    tick();
-    const timer = window.setInterval(tick, 60000);
-    return () => { window.removeEventListener(WEBMAIL_UNREAD_EVENT, on); window.clearInterval(timer); };
-  }, []);
+// 상단 맨 위 소통 바로가기: 이메일·그룹톡(2026-12-18 대표 지시). 글자가 있는 버튼이라 무엇인지 바로 보이고,
+// 안 읽은 메일·메시지 수를 빨간 숫자로 보여 준다. 데스크탑은 날씨 옆, 좁은 화면은 오른쪽 도구 줄 맨 앞.
+const COMM_ITEMS = [['/webmail', 'mail', '이메일'], ['/talk', 'talk', '그룹톡']];
+
+function CommIcon({ kind }) {
+  if (kind === 'mail') {
+    return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="m4 7 8 6 8-6" /></svg>;
+  }
+  return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z" /><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" /></svg>;
+}
+
+function TopComm({ where, webmail = 0, talk = 0 }) {
+  const location = useLocation();
   return (
-    <Link className="gw-site-home-button gw-mail-button" to="/webmail" title="이메일" aria-label={count ? `이메일, 안 읽은 메일 ${count}통` : '이메일'}>
-      <span aria-hidden="true">📬</span>
-      {count > 0 && <b className="gw-mail-badge">{count > 99 ? '99+' : count}</b>}
-    </Link>
+    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label="이메일·그룹톡 바로가기">
+      {COMM_ITEMS.map(([to, kind, label]) => {
+        const n = kind === 'mail' ? webmail : talk;
+        const what = kind === 'mail' ? '메일' : '메시지';
+        return (
+          <Link key={to} to={to} className={location.pathname.startsWith(to) ? 'is-active' : undefined}
+            title={n > 0 ? `${label} (안 읽은 ${what} ${n})` : label} aria-label={n > 0 ? `${label}, 안 읽은 ${what} ${n}` : label}>
+            <CommIcon kind={kind} />
+            <span className="gw-topcomm-label">{label}</span>
+            {n > 0 && <b className="gw-topcomm-badge">{n > 99 ? '99+' : n}</b>}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }

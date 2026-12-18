@@ -8774,3 +8774,33 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
   .gw-pt-grid, .gw-pt-settings { grid-template-columns: 1fr; }
   .gw-pt-search { margin-left: 0; width: 100%; }
 }
+/* 2026-12-18 대표 지시: 이메일·그룹톡을 상단 맨 위에 글자 있는 버튼으로(안 읽은 수는 빨간 숫자) */
+.gw-topcomm.gw-topcomm--labeled { gap: 6px; }
+.gw-topcomm.gw-topcomm--labeled a { display: inline-flex; align-items: center; gap: 6px; width: auto; height: 34px; padding: 0 12px 0 10px; border: 1px solid #d3dfe2; border-radius: 999px; background: #fff; color: #23343b; font-size: 13.5px; font-weight: 700; line-height: 1; white-space: nowrap; text-decoration: none; box-shadow: 0 1px 2px rgba(19, 35, 43, .06); }
+.gw-topcomm.gw-topcomm--labeled a:hover { border-color: #2e4753; background: #f3f7f8; }
+.gw-topcomm.gw-topcomm--labeled a.is-active { border-color: #2e4753; background: #2e4753; color: #fff; }
+.gw-topcomm.gw-topcomm--labeled svg { flex: none; width: 17px; height: 17px; }
+.gw-topcomm.gw-topcomm--labeled .gw-topcomm-badge { position: static; min-width: 18px; height: 18px; padding: 0 5px; border: 0; border-radius: 999px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
+.gw-topcomm.gw-topcomm--labeled.is-desk { margin-left: 14px; }
+@media (max-width: 900px) {
+  .gw-topcomm.gw-topcomm--labeled { gap: 4px; }
+  .gw-topcomm.gw-topcomm--labeled a { height: 32px; padding: 0 10px 0 8px; gap: 5px; font-size: 13px; }
+}
+@media (max-width: 760px) {
+  /* 햄버거 메뉴로 접히는 다른 아이콘과 달리, 이메일·그룹톡은 상단에 그대로 둔다 */
+  .gw-topbar-tools > .gw-topcomm.gw-topcomm--labeled { display: inline-flex !important; }
+  .gw-topcomm.gw-topcomm--labeled a { height: 32px; padding: 0 9px 0 8px; gap: 4px; font-size: 12.5px; }
+  .gw-topcomm.gw-topcomm--labeled svg { width: 16px; height: 16px; }
+  .gw-topcomm.gw-topcomm--labeled .gw-topcomm-badge { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; line-height: 16px; }
+}
+@media (max-width: 380px) {
+  .gw-topcomm.gw-topcomm--labeled a { padding: 0 7px; }
+  .gw-topcomm.gw-topcomm--labeled svg { display: none; }
+}
+/* 모바일 메뉴 소통 칸: 이메일·그룹톡 두 칸 */
+.gw-mnav-comm { grid-template-columns: repeat(2, 1fr); }
+.gw-mnav-comm a svg { width: 20px; height: 20px; }/* 좁은 화면: 이메일·그룹톡 버튼 자리를 위해 로고는 그림만 */
+@media (max-width: 480px) {
+  body.groupware-root .gw-topbar .gw-topbar-title .gw-brand-copy { display: none; }
+  .gw-topbar-tools { gap: 5px !important; }
+}

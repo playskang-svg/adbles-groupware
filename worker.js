@@ -7,6 +7,10 @@ import { handleApi } from './api/index.js';
 import { runBoardAttachmentCleanup } from './api/lib/boardFiles.js';
 import { handlePartner, isPartnerHost } from './api/partner/portal.js';
 import { settle } from './api/partner/core.js';
+import { purgeOldChat } from './api/lib/chatFiles.js';
+
+// 그룹톡 실시간 허브(접속자·새 메시지 푸시). wrangler.jsonc durable_objects 와 짝이다.
+export { PresenceHub } from './api/do/presence-hub.js';
 
 function withHeaders(response, pathname) {
   const res = new Response(response.body, response);
@@ -28,6 +32,8 @@ export default {
     if (env.FILES) ctx.waitUntil(runBoardAttachmentCleanup(env, { calledBy: 'schedule' }));
     // 파트너 수익 정리(주문 상태 확인 → 커미션 생성·취소 → 기간 지난 건 확정)
     ctx.waitUntil(settle(env, { force: true }).catch((e) => console.error('partner settle', e?.message)));
+    // 그룹톡 30일 지난 대화 정리
+    ctx.waitUntil(purgeOldChat(env).catch((e) => console.error('chat purge', e?.message)));
   },
 
   async fetch(request, env, ctx) {

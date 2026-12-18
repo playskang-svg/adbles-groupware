@@ -4,11 +4,13 @@ import {
   apiFetch, captureRecoveryToken, clearRecoveryToken, clearSession, getAccessToken, getRecoveryToken, makeError,
   readSession, saveSession, sessionNeedsRefresh, subscribeAuth,
 } from './api.js';
+import { closeRealtime, configureRealtime, createChannel, removeChannel as removeRealtimeChannel } from './realtime.js';
 
 export const SUPABASE_CONFIGURATION_MESSAGE = 'Supabase 연결 설정이 필요합니다.'; // authService 가 이 문자열로 비교한다.
 export const isSupabaseConfigured = true;
 
 captureRecoveryToken();
+configureRealtime({ getToken: getAccessToken });
 
 const unwrap = ({ data, error }) => (error ? { data: null, error } : { data, error: null });
 const unsupported = (what) => () => { throw new Error(`${what} 는 지원하지 않습니다. 서비스에서 전용 rpc/엔드포인트를 사용하세요.`); };
@@ -39,6 +41,7 @@ const auth = {
 
   async signOut() {
     if (getAccessToken()) await apiFetch('/auth/signout', { method: 'POST' }); // 서버 실패와 무관하게 이 기기는 로그아웃한다.
+    closeRealtime();
     clearSession('SIGNED_OUT');
     return { error: null };
   },
@@ -105,9 +108,9 @@ export const supabase = {
     },
   },
 
-  // 실시간 채널(쪽지·톡 모듈)은 기본판에 없다. 부르는 쪽이 깨지지 않게 빈 채널을 돌려준다.
-  channel: () => { const ch = { on: () => ch, subscribe: () => ch, unsubscribe: () => {} }; return ch; },
-  removeChannel: () => {},
+  // 실시간 채널: Durable Object PresenceHub WebSocket(그룹톡·접속자). lib/realtime.js
+  channel: (name, options) => createChannel(name, { getToken: getAccessToken, ...(options || {}) }),
+  removeChannel: (channel) => removeRealtimeChannel(channel),
 
   from: unsupported('supabase.from()'),
   storage: { from: unsupported('supabase.storage') },

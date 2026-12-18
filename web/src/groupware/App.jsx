@@ -21,12 +21,17 @@ import AdminRoute from './routes/AdminRoute.jsx';
 import ProtectedRoute from './routes/ProtectedRoute.jsx';
 
 // 애드블스 그룹웨어 기본판: 로그인·가입, 대시보드, 게시판, 조직도, 프로필, 관리자.
-// 메일·쪽지·메신저·전자결재·일정 같은 모듈은 필요할 때 하나씩 붙인다.
+// 붙인 모듈: 이메일(웹메일·영업메일 공용함), 그룹톡(메신저). 쪽지·전자결재·일정은 필요할 때 하나씩 붙인다.
 const PostWritePage = lazyRoute(() => import('./pages/internal/PostWritePage.jsx'));
 const AdminPage = lazyRoute(() => import('./pages/internal/AdminPage.jsx'));
 const BoardAdminPage = lazyRoute(() => import('./pages/internal/BoardAdminPage.jsx'));
 const WebmailPage = lazyRoute(() => import('./pages/internal/WebmailPage.jsx'));
 const WebmailWindowPage = lazyRoute(() => import('./pages/internal/WebmailWindowPage.jsx'));
+const TalkPage = lazyRoute(() => import('./pages/internal/TalkPage.jsx'));
+
+function TalkRoute() {
+  return <LazyBoundary message="그룹톡을 불러오고 있습니다."><TalkPage /></LazyBoundary>;
+}
 
 function WebmailRoute() {
   return <LazyBoundary message="이메일을 불러오고 있습니다."><WebmailPage /></LazyBoundary>;
@@ -79,7 +84,9 @@ export default function App() {
               <Route path="boards/:boardSlug/posts/:postId/edit" element={<EditorRoute />} />
               <Route path="boards/:boardSlug/write" element={<EditorRoute />} />
               <Route path="search" element={<SearchPage />} />
-          <Route path="webmail" element={<WebmailRoute />} />
+              <Route path="webmail" element={<WebmailRoute />} />
+              <Route path="talk" element={<TalkRoute />} />
+              <Route path="talk/:roomId" element={<TalkRoute />} />
               <Route element={<AdminRoute />}>
                 <Route path="admin" element={<AdminRoutePage />} />
                 <Route path="admin/boards" element={<BoardAdminRoutePage />} />
