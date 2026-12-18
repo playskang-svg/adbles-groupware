@@ -29,12 +29,13 @@ const num = (v) => {
 const won = (n) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const norm = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
 
-function FieldInput({ field, value, onChange, relationOptions }) {
+function FieldInput({ field, value, onChange, relationOptions, autoFocus }) {
   const set = (v) => onChange(field.name, v);
   if (field.type === 'relation') {
     const selected = Array.isArray(value) ? value : value ? [value] : [];
     return (
       <select
+        autoFocus={autoFocus}
         multiple
         size={Math.min(6, Math.max(3, (relationOptions || []).length))}
         value={selected}
@@ -47,7 +48,7 @@ function FieldInput({ field, value, onChange, relationOptions }) {
   }
   if (field.type === 'select' || field.type === 'status') {
     return (
-      <select value={value || ''} onChange={(e) => set(e.target.value)}>
+      <select autoFocus={autoFocus} value={value || ''} onChange={(e) => set(e.target.value)}>
         <option value="">선택 안 함</option>
         {value && !field.options.includes(value) && <option value={value}>{value}</option>}
         {field.options.map((o) => <option key={o} value={o}>{o}</option>)}
@@ -56,7 +57,7 @@ function FieldInput({ field, value, onChange, relationOptions }) {
   }
   if (field.type === 'checkbox') {
     return (
-      <select value={value || ''} onChange={(e) => set(e.target.value)}>
+      <select autoFocus={autoFocus} value={value || ''} onChange={(e) => set(e.target.value)}>
         <option value="">아니오</option>
         <option value="예">예</option>
       </select>
@@ -70,6 +71,8 @@ function FieldInput({ field, value, onChange, relationOptions }) {
     : 'text';
   return (
     <input
+      autoFocus={autoFocus}
+      className={autoFocus ? 'gw-crm-cell-edit' : undefined}
       type={type}
       value={field.type === 'date' ? (value || '').slice(0, 10) : (value || '')}
       onChange={(e) => set(e.target.value)}
@@ -98,6 +101,11 @@ const CRM_CSS = `
 .gw-crm-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;padding:8px 10px;border:1px solid #d9dee6;border-radius:10px;background:#fbfcfe}
 .gw-crm-actions .gw-crm-selected{color:#374151;font-size:13px;margin-right:4px}
 .gw-crm-actions button:disabled{opacity:.45;cursor:not-allowed}
+.gw-crm-table td.gw-crm-editable{cursor:text}
+.gw-crm-table td.gw-crm-editable:hover{box-shadow:inset 0 0 0 1px #b9c6da}
+.gw-crm-cell-edit{width:100%;min-width:110px;padding:5px 7px;border:1px solid #2563eb;border-radius:6px;font:inherit;background:#fff}
+.gw-crm-newrow td{color:#2563eb;cursor:pointer;font-weight:600;background:#fbfcfe}
+.gw-crm-newrow:hover td{background:#e8f0fe}
 .gw-crm-detail{border:1px solid #d9dee6;border-radius:12px;padding:14px;margin:0 0 12px;background:#fbfcfe}
 .gw-crm-detail h2{margin:0 0 8px;font-size:18px}
 .gw-crm-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:6px 14px;margin-bottom:10px}
@@ -122,6 +130,9 @@ export default function CrmPage() {
   const [dueFilter, setDueFilter] = useState(''); // '' | overdue | today | week
   const [sort, setSort] = useState('due'); // due | recent | name
   const [selectedId, setSelectedId] = useState('');
+  const [editing, setEditing] = useState(null); // { rowId, col, value }
+  const [addingRow, setAddingRow] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
 
   const load = useCallback(() => {
     setError('');
@@ -134,7 +145,7 @@ export default function CrmPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { setSelectedId(''); }, [tab]);
+  useEffect(() => { setSelectedId(''); setEditing(null); setAddingRow(false); setNewTitle(''); }, [tab]);
 
   const rowsOf = (key) => data?.[key]?.rows || [];
   const schemaOf = (key) => data?.[key]?.schema || [];
@@ -233,10 +244,10 @@ export default function CrmPage() {
   const updateInline = async (row, patch) => {
     setSavingId(row.id); setError('');
     try {
-      const saved = await crmService.update('targets', row.id, patch);
+      const saved = await crmService.update(tab, row.id, patch);
       setData((d) => ({
         ...d,
-        targets: { ...d.targets, rows: d.targets.rows.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)) },
+        [tab]: { ...d[tab], rows: d[tab].rows.map((r) => (r.id === saved.id ? { ...r, ...saved } : r)) },
       }));
       setNotice('저장했습니다.');
     } catch (problem) {
@@ -259,6 +270,60 @@ export default function CrmPage() {
     } catch (problem) {
       setError(problem?.message || '삭제하지 못했습니다.');
     } finally { setSavingId(''); }
+  };
+
+  const startEdit = (row, col) => {
+    const field = schemaOf(tab).find((f) => f.name === col);
+    if (!field?.editable) return;
+    setSelectedId(row.id);
+    setEditing({
+      rowId: row.id,
+      col,
+      value: field.type === 'relation' ? [...(row.relations?.[col] || [])] : (row.props[col] || ''),
+    });
+  };
+
+  const commitEdit = async (row) => {
+    if (!editing || editing.rowId !== row.id) return;
+    const { col, value } = editing;
+    const field = schemaOf(tab).find((f) => f.name === col);
+    const original = field?.type === 'relation' ? [...(row.relations?.[col] || [])] : (row.props[col] || '');
+    setEditing(null);
+    if (JSON.stringify(value) === JSON.stringify(original)) return;
+    if (field?.type === 'title' && !String(value || '').trim()) {
+      setError(`${col}은(는) 비울 수 없습니다.`);
+      return;
+    }
+    await updateInline(row, { [col]: value });
+  };
+
+  const createFromNewRow = async () => {
+    const titleName = titleNameOf(tab);
+    const title = newTitle.trim();
+    setAddingRow(false);
+    setNewTitle('');
+    if (!title || !titleName) return;
+    if (tab === 'targets') {
+      const dup = targets.find((r) => norm(companyName(r)) === norm(title));
+      if (dup && !window.confirm(`'${companyName(dup)}' 업체가 이미 등록돼 있습니다. 그래도 새로 등록할까요?`)) return;
+    }
+    setBusy(true); setError('');
+    try {
+      const values = { [titleName]: title };
+      if (tab === 'targets') {
+        if (schemaOf(tab).some((f) => f.name === '단계')) values['단계'] = '발굴';
+        if (schemaOf(tab).some((f) => f.name === '담당 직원')) values['담당 직원'] = '미배정';
+      }
+      if (tab === 'records') {
+        for (const f of editableOf(tab)) if (f.type === 'date') values[f.name] = today;
+      }
+      const created = await crmService.add(tab, values);
+      setNotice(`${TAB_LABEL[tab]}에 추가했습니다. 셀을 눌러 바로 입력하세요.`);
+      if (created?.id) setSelectedId(created.id);
+      load();
+    } catch (problem) {
+      setError(problem?.message || '추가하지 못했습니다.');
+    } finally { setBusy(false); }
   };
 
   const columns = tab === 'targets'
@@ -320,50 +385,51 @@ export default function CrmPage() {
 
   const renderCell = (row, col) => {
     const field = schemaOf(tab).find((f) => f.name === col);
-    if (tab === 'targets' && col === '단계') {
+    if (editing && editing.rowId === row.id && editing.col === col && field?.editable) {
       return (
-        <select
-          value={row.props[col] || ''} disabled={savingId === row.id} aria-label={`${companyName(row)} 단계`}
-          onChange={(e) => updateInline(row, { 단계: e.target.value })}
+        <span
+          onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) commitEdit(row); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && field.type !== 'relation') { e.preventDefault(); commitEdit(row); }
+            if (e.key === 'Escape') setEditing(null);
+          }}
         >
-          {!stages.includes(row.props[col]) && <option value={row.props[col] || ''}>{row.props[col] || '선택'}</option>}
-          {stages.map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-      );
-    }
-    if (tab === 'targets' && col === '영업전략') {
-      return (
-        <input
-          type="text" defaultValue={row.props[col] || ''} disabled={savingId === row.id}
-          aria-label={`${companyName(row)} 영업전략`} placeholder="영업전략"
-          onBlur={(e) => { if (e.target.value !== (row.props[col] || '')) updateInline(row, { 영업전략: e.target.value }); }}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-        />
-      );
-    }
-    if (tab === 'targets' && col === '다음 연락일') {
-      const overdueCls = dueOf(row) && dueOf(row) < today ? 'gw-crm-overdue' : undefined;
-      return (
-        <span className={overdueCls}>
-          <input
-            type="date" value={dueOf(row)} disabled={savingId === row.id}
-            aria-label={`${companyName(row)} 다음 연락일`}
-            onChange={(e) => updateInline(row, { '다음 연락일': e.target.value })}
-          />
+          <span className="gw-crm-cell-edit-wrap">
+            <FieldInput
+              field={field}
+              value={editing.value}
+              autoFocus
+              relationOptions={field.type === 'relation' ? relationOptions(field) : undefined}
+              onChange={(name, value) => {
+                setEditing((ed) => (ed ? { ...ed, value } : ed));
+                if (field.type === 'select' || field.type === 'status' || field.type === 'checkbox' || field.type === 'date') {
+                  // 선택형은 고르는 즉시 저장
+                  setTimeout(() => {
+                    setEditing(null);
+                    updateInline(row, { [col]: value });
+                  }, 0);
+                }
+              }}
+            />
+          </span>
         </span>
       );
     }
     if (field?.type === 'relation') return relationLabel(row, col);
     const value = row.props[col] || '';
-    if (!value) return '';
+    if (!value) return field?.editable ? <span style={{ color: '#9aa5b5' }}>—</span> : '';
+    if (tab === 'targets' && col === '다음 연락일' && dueOf(row) && dueOf(row) < today) {
+      return <span className="gw-crm-overdue">{value.slice(0, 10)}</span>;
+    }
     if (field?.type === 'phone_number' || /연락처|전화|휴대/.test(col)) {
       const tel = value.replace(/[^0-9+]/g, '');
-      if (tel.length >= 7) return <a href={`tel:${tel}`}>{value}</a>;
+      if (tel.length >= 7) return <a href={`tel:${tel}`} onClick={(e) => e.stopPropagation()}>{value}</a>;
     }
     if (field?.type === 'email' || /이메일|메일/.test(col)) {
-      if (value.includes('@')) return <a href={`mailto:${value}`}>{value}</a>;
+      if (value.includes('@')) return <a href={`mailto:${value}`} onClick={(e) => e.stopPropagation()}>{value}</a>;
     }
     if (field?.type === 'number' && /금액/.test(col)) return won(num(value));
+    if (field?.type === 'date') return value.slice(0, 10);
     return value;
   };
 
@@ -547,9 +613,57 @@ export default function CrmPage() {
                     onChange={() => setSelectedId(selectedId === row.id ? '' : row.id)}
                   />
                 </td>
-                {columns.map((col) => <td key={col}>{renderCell(row, col)}</td>)}
+                {columns.map((col) => {
+                  const field = schemaOf(tab).find((f) => f.name === col);
+                  return (
+                    <td
+                      key={col}
+                      className={field?.editable ? 'gw-crm-editable' : undefined}
+                      title={field?.editable ? '눌러서 바로 편집' : undefined}
+                      onClick={(e) => {
+                        if (!field?.editable) return;
+                        if (e.target.closest('a')) return;
+                        if (editing?.rowId === row.id && editing?.col === col) return;
+                        e.stopPropagation();
+                        startEdit(row, col);
+                      }}
+                    >
+                      {renderCell(row, col)}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
+            {data && (
+              addingRow ? (
+                <tr className="gw-crm-newrow">
+                  <td className="gw-crm-check"></td>
+                  <td colSpan={columns.length}>
+                    <input
+                      autoFocus
+                      className="gw-crm-cell-edit"
+                      value={newTitle}
+                      disabled={busy}
+                      placeholder={`${titleNameOf(tab) || '제목'} 입력 후 Enter`}
+                      aria-label="새 항목 제목"
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      onBlur={createFromNewRow}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') { e.preventDefault(); createFromNewRow(); }
+                        if (e.key === 'Escape') { setAddingRow(false); setNewTitle(''); }
+                      }}
+                    />
+                  </td>
+                </tr>
+              ) : (
+                <tr className="gw-crm-newrow" onClick={() => setAddingRow(true)}>
+                  <td className="gw-crm-check">+</td>
+                  <td colSpan={columns.length}>
+                    {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 기록' : '+ 새 계약'}
+                  </td>
+                </tr>
+              )
+            )}
           </tbody>
         </table>
       </div>
