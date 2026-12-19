@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import BoardDocumentRenderer from '../../components/editor/BoardDocumentRenderer.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { deleteBoardAttachment, deleteBoardComment, deleteBoardPost, downloadAttachment, getBoardOverview, getBoardPost, saveBoardComment, uploadBoardAttachment } from '../../services/boardService.js';
+import { deleteBoardAttachment, deleteBoardComment, deleteBoardPost, downloadAttachment, getAttachmentViewUrl, getBoardOverview, getBoardPost, saveBoardComment, uploadBoardAttachment } from '../../services/boardService.js';
 import { legacyTextToDocument } from '../../utils/boardDocument.js';
 import { formatBoardDateTime, formatBoardPostDateTime } from '../../utils/datetime.js';
 
@@ -15,10 +15,28 @@ export default function PostDetailPage({ boardSlug: boardSlugProp, postId: postI
   const postId = postIdProp ?? routeParams.postId;
   const navigate = useNavigate(); const auth = useAuth();
   const [data, setData] = useState(null); const [overview, setOverview] = useState(null); const [error, setError] = useState(''); const [actionError, setActionError] = useState(''); const [replyTo, setReplyTo] = useState(null); const [editingComment, setEditingComment] = useState(null); const [commentStatus, setCommentStatus] = useState(''); const [commentSaving, setCommentSaving] = useState(false); const [uploading, setUploading] = useState(false); const commentBoxRef = useRef(null);
+  const [previewIndex, setPreviewIndex] = useState(-1); const [previewUrl, setPreviewUrl] = useState(''); const [previewError, setPreviewError] = useState('');
   const postCategory = data?.post?.category_id;
   const goToList = () => (onBack ? onBack() : navigate(`/boards/${boardSlug}${postCategory ? `?category=${encodeURIComponent(postCategory)}` : ''}`));
   const load = () => Promise.all([getBoardPost(postId), getBoardOverview(boardSlug)]).then(([postData, boardData]) => { setData(postData); setOverview(boardData); setError(''); }).catch(() => setError('게시글을 볼 권한이 없거나 글을 찾을 수 없습니다.'));
   useEffect(() => { load(); }, [boardSlug, postId]);
+  // 미리보기 팝업: 서명 주소를 받아 이미지·PDF 를 팝업 안에 띄운다.
+  const previewTarget = previewIndex >= 0
+    ? (data?.attachments ?? []).filter((item) => item.purpose !== 'inline_image'
+      && (/^image\/(jpeg|png|webp|gif|bmp|svg\+xml)$/.test(item.mime_type || '') || item.mime_type === 'application/pdf' || /\.(png|jpe?g|gif|webp|bmp|svg|pdf)$/i.test(item.original_name || '')))[previewIndex]
+    : null;
+  useEffect(() => {
+    if (!previewTarget) return undefined;
+    let alive = true;
+    getAttachmentViewUrl(previewTarget.id)
+      .then((url) => { if (alive) setPreviewUrl(url); })
+      .catch(() => { if (alive) setPreviewError('미리보기를 불러오지 못했습니다. 다운로드로 확인해 주세요.'); });
+    const onKey = (event) => {
+      if (event.key === 'Escape') { setPreviewIndex(-1); setPreviewUrl(''); setPreviewError(''); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { alive = false; window.removeEventListener('keydown', onKey); };
+  }, [previewTarget?.id]);
   if (error) return <div className="gw-route-state"><div className="gw-notice gw-notice--warning" role="alert">{error}<br />{onBack
     ? <button type="button" className="gw-secondary-button" onClick={goToList}>목록 보기</button>
     : <Link to="/boards">게시판으로</Link>}</div></div>;
@@ -74,6 +92,13 @@ export default function PostDetailPage({ boardSlug: boardSlugProp, postId: postI
     }
   };
   const generalAttachments = data.attachments.filter((item) => item.purpose !== 'inline_image');
+  const isPreviewable = (item) => /^image\/(jpeg|png|webp|gif|bmp|svg\+xml)$/.test(item.mime_type || '') || item.mime_type === 'application/pdf' || /\.(png|jpe?g|gif|webp|bmp|svg|pdf)$/i.test(item.original_name || '');
+  const previewItems = generalAttachments.filter(isPreviewable);
+  const previewItem = previewIndex >= 0 ? previewItems[previewIndex] : null;
+  const openPreview = (item) => { setPreviewError(''); setPreviewUrl(''); setPreviewIndex(previewItems.findIndex((entry) => entry.id === item.id)); };
+  const closePreview = () => { setPreviewIndex(-1); setPreviewUrl(''); setPreviewError(''); };
+  const movePreview = (step) => { if (previewItems.length > 1) { setPreviewUrl(''); setPreviewError(''); setPreviewIndex((previewIndex + step + previewItems.length) % previewItems.length); } };
+  const download = async (item) => { try { setActionError(''); await downloadAttachment(item.id); } catch (downloadError) { setActionError(downloadError.message); } };
   const documentValue = data.post.content_document?.type === 'doc' ? data.post.content_document : legacyTextToDocument(data.post.content);
   const authorMeta = [data.post.author_name, overview.board.settings.show_author_department && data.post.author_department, overview.board.settings.show_author_position && data.post.author_position, overview.board.settings.show_author_job_title && data.post.author_job_title].filter(Boolean).join(' · ');
   // 위·아래 같은 동작 줄을 둔다. 긴 글을 다 읽고 나서 위로 올라가지 않아도
@@ -113,7 +138,7 @@ export default function PostDetailPage({ boardSlug: boardSlugProp, postId: postI
     {actionError && <div className="gw-notice gw-notice--warning" role="alert">{actionError}</div>}
 
 
-    {overview.board.settings.allow_attachments && <section className="gw-attachment-section"><h2>첨부파일</h2><div className="gw-attachment-list">{generalAttachments.map((item) => <div key={item.id}><button type="button" onClick={async () => { try { setActionError(''); await downloadAttachment(item.id); } catch (downloadError) { setActionError(downloadError.message); } }}>{item.original_name} <span>{Math.ceil(item.file_size / 1024)}KB</span></button>{data.post.can_edit && <button type="button" onClick={() => removeAttachment(item)} aria-label={`${item.original_name} 삭제`}>삭제</button>}</div>)}</div>{generalAttachments.length === 0 && <p className="gw-empty-state">첨부파일이 없습니다.</p>}{overview.permissions.upload && <label className="gw-file-button">{uploading ? '올리는 중…' : '파일 첨부'}<input type="file" disabled={uploading} onChange={upload} /></label>}</section>}
+    {overview.board.settings.allow_attachments && <section className="gw-attachment-section"><h2>첨부파일</h2><div className="gw-attachment-list">{generalAttachments.map((item) => <div key={item.id}><button type="button" onClick={() => (isPreviewable(item) ? openPreview(item) : download(item))}>{item.original_name} <span>{Math.ceil(item.file_size / 1024)}KB</span></button><span className="gw-attachment-actions">{isPreviewable(item) && <button type="button" onClick={() => openPreview(item)}>미리보기</button>}<button type="button" onClick={() => download(item)}>다운로드</button>{data.post.can_edit && <button type="button" onClick={() => removeAttachment(item)} aria-label={`${item.original_name} 삭제`}>삭제</button>}</span></div>)}</div>{generalAttachments.length === 0 && <p className="gw-empty-state">첨부파일이 없습니다.</p>}{overview.permissions.upload && <label className="gw-file-button">{uploading ? '올리는 중…' : '파일 첨부'}<input type="file" disabled={uploading} onChange={upload} /></label>}</section>}
 
     {overview.board.settings.allow_comments && <section className="gw-comments">
       <h2>댓글 {data.comments.length > 0 && <span className="gw-comment-count">{data.comments.length}</span>}</h2>
@@ -147,5 +172,27 @@ export default function PostDetailPage({ boardSlug: boardSlugProp, postId: postI
     </section>}
 
     {actionRow}
+
+    {previewItem && <div className="gw-preview-overlay" role="dialog" aria-modal="true" aria-label={`${previewItem.original_name} 미리보기`} onClick={closePreview}>
+      <div className="gw-preview-box" onClick={(event) => event.stopPropagation()}>
+        <header className="gw-preview-head">
+          <strong title={previewItem.original_name}>{previewItem.original_name}</strong>
+          <span>{previewIndex + 1} / {previewItems.length}</span>
+          <div>
+            {previewItems.length > 1 && <button type="button" onClick={() => movePreview(-1)} aria-label="이전 첨부">‹ 이전</button>}
+            {previewItems.length > 1 && <button type="button" onClick={() => movePreview(1)} aria-label="다음 첨부">다음 ›</button>}
+            <button type="button" onClick={() => download(previewItem)}>다운로드</button>
+            <button type="button" onClick={closePreview} aria-label="미리보기 닫기">✕ 닫기</button>
+          </div>
+        </header>
+        <div className="gw-preview-body">
+          {previewError && <p className="gw-empty-state">{previewError}</p>}
+          {!previewError && !previewUrl && <p className="gw-empty-state">미리보기를 불러오고 있습니다.</p>}
+          {previewUrl && (previewItem.mime_type === 'application/pdf' || /\.pdf$/i.test(previewItem.original_name || '')
+            ? <iframe title={previewItem.original_name} src={previewUrl} />
+            : <img src={previewUrl} alt={previewItem.original_name} />)}
+        </div>
+      </div>
+    </div>}
   </article>;
 }

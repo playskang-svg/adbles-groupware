@@ -131,7 +131,9 @@ async function serveAttachment(ctx) {
   const object = await fileGet(env, a.storage_path);
   if (!object) fail(404, 'attachment_file_missing', 'P0002');
   const isImage = /^image\/(jpeg|png|webp|gif)$/.test(a.mime_type);
-  const inline = isImage && ctx.query.download !== '1';
+  // 이미지·PDF 는 미리보기 팝업에서 바로 보이게 inline 으로 주고,
+  // download=1 일 때만 첨부로 내려받는다. 권한 검사는 위에서 그대로 한다.
+  const inline = (isImage || a.mime_type === 'application/pdf') && ctx.query.download !== '1';
   const headers = new Headers({
     'Content-Type': a.mime_type,
     'Content-Length': String(object.size),
