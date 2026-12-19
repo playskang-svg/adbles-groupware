@@ -328,7 +328,10 @@ button.gw-crm-bar-row{cursor:pointer}
 `;
 
 export default function CrmPage() {
-  const [tab, setTab] = useState('targets');
+  const initialParams = new URLSearchParams(window.location.search);
+  const initialView = ['dashboard', 'prospects', 'targets', 'records', 'contracts'].includes(initialParams.get('view'))
+    ? initialParams.get('view') : 'dashboard';
+  const [tab, setTab] = useState(['targets', 'records', 'contracts'].includes(initialView) ? initialView : 'targets');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -337,9 +340,9 @@ export default function CrmPage() {
   const [detailId, setDetailId] = useState('');
   const [detailValues, setDetailValues] = useState(null);
   const [search, setSearch] = useState('');
-  const [stageFilter, setStageFilter] = useState('');
+  const [stageFilter, setStageFilter] = useState(initialParams.get('stage') || '');
   const [ownerFilter, setOwnerFilter] = useState('');
-  const [dueFilter, setDueFilter] = useState('');
+  const [dueFilter, setDueFilter] = useState(['overdue', 'today', 'week'].includes(initialParams.get('due')) ? initialParams.get('due') : '');
   const [sort, setSort] = useState('due');
   const [perm, setPerm] = useState(null);
   const [importRows, setImportRows] = useState(null); // [{row,include,dup,error}]
@@ -360,7 +363,7 @@ export default function CrmPage() {
     const first = el.querySelector('input, textarea, select');
     if (first) first.focus({ preventScroll: true });
   }, [form?.key, form?.id, form?.quick]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [view, setView] = useState('dashboard'); // dashboard|targets|records|contracts|perm
+  const [view, setView] = useState(initialView); // dashboard|prospects|targets|records|contracts|perm
   const myRole = perm?.me?.role || 'member';
   const isSuper = myRole === 'super';
   const isAdmin = myRole === 'super' || myRole === 'admin';
