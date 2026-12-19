@@ -101,6 +101,17 @@ const SALES_HOME_CSS = `
 .gw-sales-donut li a:hover span{text-decoration:underline}
 .gw-sales-donut .sw{width:10px;height:10px;border-radius:3px;flex:none}
 .gw-sales-donut b{font-variant-numeric:tabular-nums;color:#334155}
+.gw-sales-asg{display:grid;gap:2px;padding:6px 0;border-bottom:1px solid #eef2f7;min-width:0}
+.gw-sales-asg:last-child{border-bottom:0}
+.gw-sales-asg-head{display:flex;align-items:baseline;gap:6px;min-width:0}
+.gw-sales-asg-head b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-sales-asg-head span{margin-left:auto;font-size:12px;font-weight:700;white-space:nowrap}
+.gw-sales-asg-track{height:10px;background:#eef2f7;border-radius:5px;overflow:hidden}
+.gw-sales-asg-track i{display:block;height:100%;border-radius:5px}
+.gw-sales-asg-meta{display:flex;flex-wrap:wrap;gap:4px;font-size:11px;color:#475569}
+.gw-sales-asg-meta .tag{border:1px solid #e2e8f0;border-radius:999px;padding:1px 7px;white-space:nowrap;background:#fff}
+.gw-sales-asg-meta .tag.today{border-color:#f59e0b;color:#b45309;font-weight:700}
+.gw-sales-asg-meta .tag.over{border-color:#fca5a5;color:#b91c1c;font-weight:700}
 @media (max-width:760px){.gw-sales-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gw-sales-charts{grid-template-columns:1fr}.gw-sales-home{padding:16px 14px 14px}.gw-sales-chart{padding:12px 10px}}
 `;
 
@@ -353,6 +364,20 @@ function SalesHomePanel() {
     });
   }
   const expectedSum = stageRows.reduce((sum, r) => sum + r.amount, 0);
+  const assigneeMap = new Map();
+  for (const r of rows) {
+    const label = r.assignee?.label || '미할당';
+    const cur = assigneeMap.get(label) || { label, count: 0, amount: 0, stages: {}, today: 0, overdue: 0 };
+    cur.count += 1;
+    if (targetAmount) cur.amount += num(r.props[targetAmount]);
+    const stage = salesStages.includes(r.props?.['단계']) ? r.props['단계'] : '단계 미지정';
+    cur.stages[stage] = (cur.stages[stage] || 0) + 1;
+    if (dueOf(r) === today) cur.today += 1;
+    if (dueOf(r) && dueOf(r) < today) cur.overdue += 1;
+    assigneeMap.set(label, cur);
+  }
+  const assigneeRows = [...assigneeMap.values()].sort((a, b) => b.count - a.count || b.amount - a.amount);
+  const maxAssigneeCount = Math.max(1, ...assigneeRows.map((r) => r.count));
   const dueBuckets = [
     ['연락 지연', overdue, '#dc2626', '/crm?view=targets&due=overdue'],
     ['오늘', dueToday, '#d97706', '/crm?view=targets&due=today'],
@@ -447,6 +472,25 @@ function SalesHomePanel() {
               data={monthRows.map((r) => ({ label: r.label, count: r.count, amount: r.amount }))}
             />
             {!contractRows.length && <div className="gw-sales-chart-empty">계약이 없습니다.</div>}
+          </section>
+          <section className="gw-sales-chart is-wide" aria-label="담당자별 진행현황">
+            <h3>담당자별 진행현황 · 전체 {rows.length}곳 · {shortWon(expectedSum)}</h3>
+            {assigneeRows.length ? assigneeRows.map((r) => (
+              <div key={r.label} className="gw-sales-asg">
+                <div className="gw-sales-asg-head">
+                  <b title={r.label}>{r.label}</b>
+                  <span>{r.count}곳 · {shortWon(r.amount)}</span>
+                </div>
+                <span className="gw-sales-asg-track"><i style={{ width: `${Math.min(100, Math.max(0, (r.count / maxAssigneeCount) * 100))}%`, background: r.label === '미할당' ? '#94a3b8' : '#2563eb' }} /></span>
+                <div className="gw-sales-asg-meta">
+                  {[...salesStages, '단계 미지정'].filter((s) => r.stages[s]).map((s) => (
+                    <span key={s} className="tag">{s} {r.stages[s]}</span>
+                  ))}
+                  <span className="tag today">오늘 {r.today}</span>
+                  <span className="tag over">지연 {r.overdue}</span>
+                </div>
+              </div>
+            )) : <div className="gw-sales-chart-empty">업체가 없습니다.</div>}
           </section>
         </div>
       )}

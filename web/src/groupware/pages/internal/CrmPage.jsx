@@ -256,6 +256,16 @@ button.gw-crm-bar-row{cursor:pointer}
 .gw-crm-recent .rc{color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gw-crm-recent .rd{color:#94a3b8;white-space:nowrap}
 .gw-crm-chart-empty{color:#94a3b8;font-size:12px;padding:14px 0;text-align:center}
+.gw-crm-asg{display:grid;gap:2px;padding:6px 0;border-bottom:1px solid #eef2f7;min-width:0}
+.gw-crm-asg:last-child{border-bottom:0}
+.gw-crm-asg-head{display:flex;align-items:baseline;gap:6px;min-width:0}
+.gw-crm-asg-head b{font-size:12px;color:#1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-asg-head span{margin-left:auto;font-size:12px;font-weight:700;color:#1e293b;white-space:nowrap}
+.gw-crm-asg-meta{display:flex;flex-wrap:wrap;gap:4px;font-size:11px;color:#475569}
+.gw-crm-asg-meta i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:3px}
+.gw-crm-asg-meta .tag{border:1px solid #e2e8f0;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.gw-crm-asg-meta .tag.today{border-color:#f59e0b;color:#b45309;font-weight:700}
+.gw-crm-asg-meta .tag.over{border-color:#fca5a5;color:#b91c1c;font-weight:700}
 .gw-crm-stages{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
 .gw-crm-chip{border:1px solid #d9dee6;background:#fff;border-radius:999px;padding:5px 10px;cursor:pointer;font:inherit;font-size:12px;min-height:30px}
 .gw-crm-chip i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
@@ -1000,9 +1010,13 @@ export default function CrmPage() {
   const assigneeMap = new Map();
   for (const r of targets) {
     const label = r.assignee?.label || '미할당';
-    const cur = assigneeMap.get(label) || { label, count: 0, amount: 0 };
+    const cur = assigneeMap.get(label) || { label, count: 0, amount: 0, stages: {}, today: 0, overdue: 0 };
     cur.count += 1;
     if (targetAmt) cur.amount += num(r.props[targetAmt]);
+    const stage = stages.includes(r.props['단계']) ? r.props['단계'] : '단계 미지정';
+    cur.stages[stage] = (cur.stages[stage] || 0) + 1;
+    if (dueOf(r) === today) cur.today += 1;
+    if (dueOf(r) && dueOf(r) < today) cur.overdue += 1;
     assigneeMap.set(label, cur);
   }
   const assigneeRows = [...assigneeMap.values()].sort((a, b) => b.count - a.count || b.amount - a.amount);
@@ -1082,11 +1096,24 @@ export default function CrmPage() {
           {expectedSum > 0 ? stageRows.map((r) => barRow(r.stage, r.amount, maxStageAmount, r.color, shortWon(r.amount)))
             : <div className="gw-crm-chart-empty">예상 금액이 없습니다.</div>}
         </section>
-        <section className="gw-crm-chart" aria-label="담당자별 업체">
-          <h3>담당자별 업체 수 · 금액</h3>
-          {assigneeRows.length ? assigneeRows.map((r) => barRow(r.label, r.count, maxAssigneeCount,
-            r.label === '미할당' ? '#94a3b8' : '#2563eb', `${r.count}곳 · ${shortWon(r.amount)}`))
-            : <div className="gw-crm-chart-empty">업체가 없습니다.</div>}
+        <section className="gw-crm-chart" aria-label="담당자별 진행현황">
+          <h3>담당자별 진행현황 · 전체 {targets.length}곳 · {shortWon(expectedSum)}</h3>
+          {assigneeRows.length ? assigneeRows.map((r) => (
+            <div key={r.label} className="gw-crm-asg">
+              <div className="gw-crm-asg-head">
+                <b title={r.label}>{r.label}</b>
+                <span>{r.count}곳 · {shortWon(r.amount)}</span>
+              </div>
+              <span className="gw-crm-bar-track"><i className="gw-crm-bar-fill" style={{ width: `${maxAssigneeCount > 0 ? Math.min(100, Math.max(0, (r.count / maxAssigneeCount) * 100)) : 0}%`, background: r.label === '미할당' ? '#94a3b8' : '#2563eb' }} /></span>
+              <div className="gw-crm-asg-meta">
+                {[...stages, '단계 미지정'].filter((s) => r.stages[s]).map((s) => (
+                  <span key={s} className="tag"><i style={{ background: STAGE_COLORS[s] || '#94a3b8' }} />{s} {r.stages[s]}</span>
+                ))}
+                <span className="tag today">오늘 {r.today}</span>
+                <span className="tag over">지연 {r.overdue}</span>
+              </div>
+            </div>
+          )) : <div className="gw-crm-chart-empty">업체가 없습니다.</div>}
         </section>
         <section className="gw-crm-chart" aria-label="연락 일정">
           <h3>연락 일정</h3>
