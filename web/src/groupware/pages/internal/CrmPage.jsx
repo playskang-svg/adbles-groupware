@@ -585,7 +585,7 @@ export default function CrmPage() {
           </div>
         </section>
 
-        {isAdmin && (
+        {isSuper && (
           <section className="gw-crm-panel" aria-label="담당자 할당">
             <h3>담당자 할당</h3>
             <div className="gw-crm-form">
@@ -637,7 +637,7 @@ export default function CrmPage() {
               </fieldset>
               <div className="gw-crm-btns">
                 {canEdit && <button type="submit" className="gw-primary-button" disabled={busy}>저장</button>}
-                {isAdmin && <button type="button" className="gw-crm-danger" disabled={busy} onClick={() => remove('targets', detail)}>업체 삭제</button>}
+                {isSuper && <button type="button" className="gw-crm-danger" disabled={busy} onClick={() => remove('targets', detail)}>업체 삭제</button>}
               </div>
             </form>
           )}
@@ -765,7 +765,7 @@ export default function CrmPage() {
             <button type="button" onClick={load}>새로고침</button>
           </div>
 
-          {canEdit && (
+          {(tab === 'targets' ? isSuper : canEdit) && (
             <button
               type="button"
               className="gw-crm-new"

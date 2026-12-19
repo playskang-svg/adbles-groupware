@@ -295,10 +295,10 @@ export function register(router) {
     return { ok: true, id: target.id, role: body.role };
   });
 
-  // 담당자 할당: 관리자 이상. assigneeUserId 가 비면 해제.
+  // 담당자 할당: 수퍼어드민(sk)만. assigneeUserId 가 비면 해제.
   router.add('PUT', `${P}/assignments/:companyId`, async (ctx) => {
     const c = await crmContext(ctx);
-    requireCrm(c, 'admin');
+    requireCrm(c, 'super');
     const body = await ctx.body();
     const assigneeId = body.assigneeUserId ? String(body.assigneeUserId) : '';
     if (!assigneeId) {
@@ -329,7 +329,8 @@ export function register(router) {
 
     router.add('POST', `${P}/${key}`, async (ctx) => {
       const c = await crmContext(ctx);
-      requireCrm(c, 'member'); // 조회만(viewer)은 추가 불가
+      // 업체 등록은 수퍼어드민(sk)만. 진행 기록·계약 추가는 임직원 이상.
+      if (key === 'targets') requireCrm(c, 'super'); else requireCrm(c, 'member');
       const body = await ctx.body();
       const schema = await schemaOf(ctx.env, sourceId);
       if (key !== 'targets' && !atLeast(c.role, 'admin')) {
@@ -342,10 +343,9 @@ export function register(router) {
       });
       const row = toRow(page);
       if (key === 'targets') {
-        // 임직원이 등록하면 자기에게 자동 할당. 관리자는 지정한 담당자(없으면 미할당).
-        const assigneeId = atLeast(c.role, 'admin')
-          ? (body._assigneeUserId && c.members.some((m) => m.id === body._assigneeUserId) ? body._assigneeUserId : '')
-          : c.user.id;
+        // 등록 시 지정한 담당자가 있으면 할당(없으면 미할당).
+        const assigneeId = body._assigneeUserId && c.members.some((m) => m.id === body._assigneeUserId)
+          ? body._assigneeUserId : '';
         if (assigneeId) {
           await run(ctx.env,
             `INSERT INTO crm_assignments (company_id, assignee_user_id, updated_at, updated_by) VALUES (?,?,?,?)
@@ -384,10 +384,11 @@ export function register(router) {
       return key === 'targets' ? withAssignee(c, row) : row;
     });
 
-    // 삭제는 관리자 이상만. 노션 휴지통으로 보내는 것이라 노션에서 되돌릴 수 있다.
+    // 업체 삭제는 수퍼어드민(sk)만, 진행 기록·계약 삭제는 관리자 이상.
+    // 노션 휴지통으로 보내는 것이라 노션에서 되돌릴 수 있다.
     router.add('DELETE', `${P}/${key}/:id`, async (ctx) => {
       const c = await crmContext(ctx);
-      requireCrm(c, 'admin');
+      if (key === 'targets') requireCrm(c, 'super'); else requireCrm(c, 'admin');
       await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, {
         method: 'PATCH',
         body: { archived: true },
