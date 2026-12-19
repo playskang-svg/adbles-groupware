@@ -93,7 +93,7 @@ export default function App() {
               <Route path="webmail" element={<WebmailRoute />} />
               <Route path="talk" element={<TalkRoute />} />
               <Route path="letters" element={<LetterRoute />} />
-              <Route path="crm" element={<LazyBoundary message="영업 CRM을 불러오고 있습니다."><CrmPage /></LazyBoundary>} />
+              <Route path="crm" element={<LazyBoundary message="영업관리를 불러오고 있습니다."><CrmPage /></LazyBoundary>} />
               <Route path="talk/:roomId" element={<TalkRoute />} />
               <Route element={<AdminRoute />}>
                 <Route path="admin" element={<AdminRoutePage />} />

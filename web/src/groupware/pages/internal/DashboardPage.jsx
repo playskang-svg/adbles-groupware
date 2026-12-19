@@ -11,7 +11,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { youTubeThumbnail } from '../../components/editor/YouTubeEmbed.js';
 import { useTalkUnreadShared, useWebmailUnread } from '../../context/ChatLauncherContext.jsx';
 
-// 대시보드 맨 위 바로가기: 메일, 그룹톡(사내 메신저), 영업 CRM(노션, 새 창).
+// 대시보드 맨 위 바로가기: 메일, 그룹톡(사내 메신저), 영업관리(노션 연동).
 // 안 읽은 수는 상단(AppShell)이 센 값을 같이 쓴다.
 function QuickIcon({ kind }) {
   const common = { viewBox: '0 0 24 24', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' };
@@ -25,7 +25,7 @@ function DashboardQuickBar() {
   const talk = useTalkUnreadShared();
   const badge = (n) => n > 0 && <b className="gw-quick-badge">{n > 99 ? '99+' : n}</b>;
   return (
-    <section className="gw-quickwrap" aria-label="메일·그룹톡·CRM 바로가기">
+    <section className="gw-quickwrap" aria-label="메일·그룹톡·영업관리 바로가기">
       <div className="gw-quickbar">
         <Link className="gw-quick gw-quick--mail" to="/webmail" aria-label={mail > 0 ? `메일, 안 읽은 메일 ${mail}통` : '메일'}>
           <span className="gw-quick-icon"><QuickIcon kind="mail" /></span>
@@ -37,12 +37,12 @@ function DashboardQuickBar() {
           <span className="gw-quick-text"><strong>그룹톡</strong><small>{talk > 0 ? `안 읽은 메시지 ${talk}개` : '사내 메신저'}</small></span>
           {badge(talk)}
         </Link>
-        <Link className="gw-quick gw-quick--crm" to="/crm" aria-label="영업 CRM">
+        <Link className="gw-quick gw-quick--crm" to="/crm" aria-label="영업관리">
           <span className="gw-quick-icon"><QuickIcon kind="crm" /></span>
-          <span className="gw-quick-text"><strong>영업 CRM</strong><small>그룹웨어에서 열기</small></span>
+          <span className="gw-quick-text"><strong>영업관리</strong><small>그룹웨어에서 열기</small></span>
         </Link>
       </div>
-      <p className="gw-quickbar-note">CRM은 그룹웨어 안에서 열립니다. 노션 로그인은 필요 없습니다.</p>
+      <p className="gw-quickbar-note">영업관리는 그룹웨어 안에서 열립니다. 노션 로그인은 필요 없습니다.</p>
     </section>
   );
 }

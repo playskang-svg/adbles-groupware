@@ -1,9 +1,9 @@
-// 영업 CRM(노션 연동): Worker가 노션 API로 데이터를 가져와 그룹웨어 화면에 보여 준다.
+// 영업관리(노션 연동 + 조사대상 목록): Worker가 노션 API로 데이터를 가져와 그룹웨어 화면에 보여 준다.
 // 사용자는 그룹웨어 로그인만으로 보고 입력한다(노션 로그인 화면 없음).
 // 토큰은 Worker secret NOTION_TOKEN 으로만 둔다. 없으면 503으로 분명히 알린다.
 import { fail } from '../lib/http.js';
 import { requireMember } from '../lib/auth.js';
-import { all, first, run, nowIso } from '../lib/db.js';
+import { all, first, run, nowIso, uuid } from '../lib/db.js';
 
 const NOTION_VERSION = '2025-09-03';
 // 노션 '애드블스 영업 CRM' 페이지 아래 데이터베이스 3개의 data source id.
@@ -35,8 +35,8 @@ async function notion(env, path, { method = 'GET', body } = {}) {
   if (!res.ok) {
     console.error('notion api', res.status, data?.code, data?.message);
     if (res.status === 401) fail(503, '노션 연동 토큰이 올바르지 않습니다. 관리자에게 문의하세요.', 'notion_auth_failed');
-    if (res.status === 404) fail(503, '노션 CRM 데이터베이스에 연동이 연결되지 않았습니다. 노션에서 통합을 CRM 페이지에 연결해야 합니다.', 'notion_not_connected');
-    fail(502, '노션에서 CRM 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.', 'notion_error');
+    if (res.status === 404) fail(503, '노션 영업관리 데이터베이스에 연동이 연결되지 않았습니다. 노션에서 통합을 영업관리 페이지에 연결해야 합니다.', 'notion_not_connected');
+    fail(502, '노션에서 영업관리 데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요.', 'notion_error');
   }
   return data;
 }
@@ -195,6 +195,14 @@ async function ensureCrmTables(env) {
     user_id TEXT PRIMARY KEY, role TEXT NOT NULL, updated_at TEXT, updated_by TEXT)`);
   await run(env, `CREATE TABLE IF NOT EXISTS crm_assignments (
     company_id TEXT PRIMARY KEY, assignee_user_id TEXT NOT NULL, updated_at TEXT, updated_by TEXT)`);
+  // 조사대상 타겟업체: 업체관리(노션)에 등록하기 전 단계 목록. 그룹웨어 D1에 둬서
+  // 노션 토큰이 없어도 목록 조회·등록은 되고, 업체관리로 넘길 때만 노션에 만든다.
+  await run(env, `CREATE TABLE IF NOT EXISTS sales_prospects (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, region TEXT, industry TEXT, homepage TEXT,
+    homepage_status TEXT, phone TEXT, email TEXT, contact_name TEXT, service TEXT,
+    reason TEXT, source TEXT, checked_date TEXT,
+    status TEXT NOT NULL DEFAULT '조사중', company_id TEXT,
+    created_by TEXT, created_at TEXT, updated_at TEXT, transferred_at TEXT, transferred_by TEXT)`);
 }
 
 async function membersOf(env) {
@@ -306,6 +314,29 @@ function importInput(schema, row, code) {
   return input;
 }
 
+
+// ---- 조사대상 타겟업체 ----
+// 업체관리 등록 전 조사 목록. 로그인한 전 직원이 보고 등록하고, 체크해서 업체관리로 넘긴다.
+const PROSPECT_FIELDS = {
+  '업체명': 'name', '지역': 'region', '업종': 'industry', '홈페이지': 'homepage',
+  '홈페이지 상태': 'homepage_status', '전화': 'phone', '이메일': 'email', '담당자': 'contact_name',
+  '제안 서비스': 'service', '근거': 'reason', '출처': 'source', '확인일': 'checked_date',
+};
+const PROSPECT_STATUSES = ['조사중', '업체관리로 넘김', '제외'];
+const prospectRow = (r) => ({
+  id: r.id, status: r.status, companyId: r.company_id || '',
+  createdBy: r.created_by || '', createdAt: r.created_at || '',
+  transferredAt: r.transferred_at || '',
+  row: Object.fromEntries(Object.entries(PROSPECT_FIELDS).map(([col, key]) => [col, r[key] || ''])),
+});
+const cleanProspectInput = (body) => {
+  const out = {};
+  for (const [col, key] of Object.entries(PROSPECT_FIELDS)) {
+    out[key] = String(body?.[col] ?? body?.[key] ?? '').trim().slice(0, 1000);
+  }
+  return out;
+};
+
 export function register(router) {
   const P = '/api/gw/crm';
 
@@ -361,10 +392,161 @@ export function register(router) {
   });
 
 
-  // CSV·엑셀 일괄 등록: 수퍼어드민(sk)만. 중복(업체명+전화)은 건너뛰고 행별 결과를 돌려준다.
+  // 조사대상 목록: 로그인한 전 직원 조회 가능.
+  router.add('GET', `${P}/prospects`, async (ctx) => {
+    const c = await crmContext(ctx);
+    const rows = await all(ctx.env, 'SELECT * FROM sales_prospects ORDER BY created_at DESC, name');
+    const labelOf = (uid) => c.members.find((m) => m.id === uid)?.label || '';
+    return {
+      rows: rows.map((r) => ({ ...prospectRow(r), createdByLabel: labelOf(r.created_by) })),
+      statuses: PROSPECT_STATUSES,
+    };
+  });
+
+  // 조사대상 등록: 전 직원 가능. 업체명+전화 중복은 건너뛴다(단건은 오류로 알림).
+  router.add('POST', `${P}/prospects`, async (ctx) => {
+    const c = await crmContext(ctx);
+    const input = cleanProspectInput(await ctx.body());
+    if (!input.name) fail(400, '업체명을 적으세요.', 'name_required');
+    const existing = await all(ctx.env, 'SELECT name, phone FROM sales_prospects');
+    if (existing.some((r) => dupKeyOf(r.name, r.phone) === dupKeyOf(input.name, input.phone))) {
+      fail(409, '이미 조사대상에 있는 업체입니다(업체명+전화 중복).', 'prospect_dup');
+    }
+    const id = uuid();
+    const now = nowIso();
+    await run(ctx.env,
+      `INSERT INTO sales_prospects (id, name, region, industry, homepage, homepage_status, phone,
+         email, contact_name, service, reason, source, checked_date, status, created_by, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'조사중',?,?,?)`,
+      id, input.name, input.region, input.industry, input.homepage, input.homepage_status,
+      input.phone, input.email, input.contact_name, input.service, input.reason, input.source,
+      input.checked_date, c.user.id, now, now);
+    const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', id);
+    return prospectRow(saved);
+  });
+
+  // 조사대상 CSV·엑셀 일괄 등록: 전 직원 가능.
+  router.add('POST', `${P}/prospects/import`, async (ctx) => {
+    const c = await crmContext(ctx);
+    const body = await ctx.body();
+    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 200) : [];
+    if (!rows.length) fail(400, '등록할 행이 없습니다.', 'import_empty');
+    const existing = await all(ctx.env, 'SELECT name, phone FROM sales_prospects');
+    const seen = new Set(existing.map((r) => dupKeyOf(r.name, r.phone)));
+    let created = 0; let skipped = 0; const failed = [];
+    for (const raw of rows) {
+      const input = cleanProspectInput(raw);
+      if (!input.name) { failed.push({ name: '(업체명 없음)', reason: '업체명이 비어 있습니다.' }); continue; }
+      const key = dupKeyOf(input.name, input.phone);
+      if (seen.has(key)) { skipped += 1; continue; }
+      const now = nowIso();
+      await run(ctx.env,
+        `INSERT INTO sales_prospects (id, name, region, industry, homepage, homepage_status, phone,
+           email, contact_name, service, reason, source, checked_date, status, created_by, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'조사중',?,?,?)`,
+        uuid(), input.name, input.region, input.industry, input.homepage, input.homepage_status,
+        input.phone, input.email, input.contact_name, input.service, input.reason, input.source,
+        input.checked_date, c.user.id, now, now);
+      seen.add(key);
+      created += 1;
+    }
+    return { created, skipped, failed };
+  });
+
+  // 체크한 조사대상을 업체관리(노션 영업 타겟)로 넘긴다: 전 직원 가능.
+  // 이미 업체관리에 있는 업체(업체명+전화)는 건너뛰고, 넘긴 업체는 담당자를 넘긴 사람으로 할당한다.
+  router.add('POST', `${P}/prospects/transfer`, async (ctx) => {
+    const c = await crmContext(ctx);
+    const body = await ctx.body();
+    const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String))].slice(0, 100);
+    if (!ids.length) fail(400, '넘길 업체를 체크해 주세요.', 'transfer_empty');
+    const [schema, existing] = await Promise.all([
+      schemaOf(ctx.env, SOURCES.targets),
+      queryAll(ctx.env, SOURCES.targets),
+    ]);
+    const titleName = schema.find((f) => f.type === 'title')?.name;
+    const phoneField = schema.find((f) => f.type === 'phone_number') || schema.find((f) => /전화|연락처|휴대/.test(f.name));
+    const seen = new Set(existing.map((r) => dupKeyOf(r.props[titleName], phoneField ? r.props[phoneField.name] : '')));
+    const codeField = schema.find((f) => f.name === '업체코드' && f.editable);
+    let maxCode = existing.reduce((m, r) => {
+      const n = parseInt(String(r.props['업체코드'] || '').replace(/[^0-9]/g, ''), 10);
+      return Number.isFinite(n) ? Math.max(m, n) : m;
+    }, 0);
+    let transferred = 0; let skipped = 0; const failed = [];
+    for (const id of ids) {
+      const prospect = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', id);
+      if (!prospect) { failed.push({ name: id, reason: '조사대상을 찾을 수 없습니다.' }); continue; }
+      if (prospect.status === '업체관리로 넘김') { skipped += 1; continue; }
+      const row = prospectRow(prospect).row;
+      const key = dupKeyOf(row['업체명'], row['전화']);
+      if (seen.has(key)) {
+        skipped += 1;
+        failed.push({ name: row['업체명'], reason: '이미 업체관리에 등록된 업체입니다.' });
+        continue;
+      }
+      try {
+        const code = codeField ? `A-${String(++maxCode).padStart(4, '0')}` : '';
+        const page = await notion(ctx.env, '/pages', {
+          method: 'POST',
+          body: { parent: { data_source_id: SOURCES.targets }, properties: toProps(schema, importInput(schema, row, code)) },
+        });
+        const now = nowIso();
+        await run(ctx.env,
+          `INSERT INTO crm_assignments (company_id, assignee_user_id, updated_at, updated_by) VALUES (?,?,?,?)
+           ON CONFLICT(company_id) DO UPDATE SET assignee_user_id=excluded.assignee_user_id,
+             updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+          page.id, c.user.id, now, c.user.id);
+        await run(ctx.env,
+          `UPDATE sales_prospects SET status='업체관리로 넘김', company_id=?, transferred_at=?, transferred_by=?, updated_at=? WHERE id=?`,
+          page.id, now, c.user.id, now, id);
+        seen.add(key);
+        transferred += 1;
+      } catch (problem) {
+        failed.push({ name: row['업체명'], reason: problem?.message || '넘기지 못했습니다.' });
+      }
+    }
+    return { transferred, skipped, failed };
+  });
+
+  // 조사대상 수정·상태 변경(조사중/제외): 전 직원 가능. 넘긴 업체는 되돌리지 않는다.
+  router.add('PATCH', `${P}/prospects/:id`, async (ctx) => {
+    await crmContext(ctx);
+    const body = await ctx.body();
+    const prospect = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
+    if (!prospect) fail(404, '조사대상을 찾을 수 없습니다.', 'prospect_not_found');
+    const input = cleanProspectInput({ ...prospectRow(prospect).row, ...body });
+    if (!input.name) fail(400, '업체명을 적으세요.', 'name_required');
+    let status = prospect.status;
+    if (body.status && body.status !== prospect.status) {
+      if (!['조사중', '제외'].includes(body.status) || prospect.status === '업체관리로 넘김') {
+        fail(400, '바꿀 수 없는 상태입니다.', 'invalid_status');
+      }
+      status = body.status;
+    }
+    await run(ctx.env,
+      `UPDATE sales_prospects SET name=?, region=?, industry=?, homepage=?, homepage_status=?, phone=?,
+         email=?, contact_name=?, service=?, reason=?, source=?, checked_date=?, status=?, updated_at=? WHERE id=?`,
+      input.name, input.region, input.industry, input.homepage, input.homepage_status, input.phone,
+      input.email, input.contact_name, input.service, input.reason, input.source, input.checked_date,
+      status, nowIso(), ctx.params.id);
+    const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
+    return prospectRow(saved);
+  });
+
+  // 조사대상 삭제: 등록한 사람 또는 관리자 이상.
+  router.add('DELETE', `${P}/prospects/:id`, async (ctx) => {
+    const c = await crmContext(ctx);
+    const prospect = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
+    if (!prospect) fail(404, '조사대상을 찾을 수 없습니다.', 'prospect_not_found');
+    if (!atLeast(c.role, 'admin') && prospect.created_by !== c.user.id) forbid();
+    await run(ctx.env, 'DELETE FROM sales_prospects WHERE id=?', ctx.params.id);
+    return { ok: true, id: ctx.params.id };
+  });
+
+
+  // CSV·엑셀 일괄 등록(업체관리 직접 등록): 로그인한 전 직원 가능. 중복(업체명+전화)은 건너뛰고 행별 결과를 돌려준다.
   router.add('POST', `${P}/targets/import`, async (ctx) => {
     const c = await crmContext(ctx);
-    requireCrm(c, 'super');
     const body = await ctx.body();
     const rows = Array.isArray(body.rows) ? body.rows.slice(0, 200) : [];
     if (!rows.length) fail(400, '등록할 행이 없습니다.', 'import_empty');
@@ -389,10 +571,14 @@ export function register(router) {
       if (seen.has(key)) { skipped += 1; continue; }
       try {
         const code = codeField ? `A-${String(++maxCode).padStart(4, '0')}` : '';
-        await notion(ctx.env, '/pages', {
+        const page = await notion(ctx.env, '/pages', {
           method: 'POST',
           body: { parent: { data_source_id: SOURCES.targets }, properties: toProps(schema, importInput(schema, row, code)) },
         });
+        await run(ctx.env,
+          `INSERT INTO crm_assignments (company_id, assignee_user_id, updated_at, updated_by) VALUES (?,?,?,?)
+           ON CONFLICT(company_id) DO NOTHING`,
+          page.id, c.user.id, nowIso(), c.user.id);
         seen.add(key);
         created += 1;
       } catch (problem) {
@@ -415,8 +601,8 @@ export function register(router) {
 
     router.add('POST', `${P}/${key}`, async (ctx) => {
       const c = await crmContext(ctx);
-      // 업체 등록은 수퍼어드민(sk)만. 진행 기록·계약 추가는 임직원 이상.
-      if (key === 'targets') requireCrm(c, 'super'); else requireCrm(c, 'member');
+      // 업체 등록은 로그인한 전 직원 가능. 진행 기록·계약 추가는 임직원 이상.
+      if (key !== 'targets') requireCrm(c, 'member');
       const body = await ctx.body();
       const schema = await schemaOf(ctx.env, sourceId);
       if (key !== 'targets' && !atLeast(c.role, 'admin')) {
@@ -429,9 +615,9 @@ export function register(router) {
       });
       const row = toRow(page);
       if (key === 'targets') {
-        // 등록 시 지정한 담당자가 있으면 할당(없으면 미할당).
+        // 등록 시 지정한 담당자가 있으면 그 사람, 없으면 등록한 본인에게 할당한다.
         const assigneeId = body._assigneeUserId && c.members.some((m) => m.id === body._assigneeUserId)
-          ? body._assigneeUserId : '';
+          ? body._assigneeUserId : c.user.id;
         if (assigneeId) {
           await run(ctx.env,
             `INSERT INTO crm_assignments (company_id, assignee_user_id, updated_at, updated_by) VALUES (?,?,?,?)
