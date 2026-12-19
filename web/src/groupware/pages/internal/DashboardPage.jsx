@@ -9,7 +9,8 @@ import BusinessCardPanel from '../../components/profile/BusinessCardPanel.jsx';
 import BoardCardArt, { boardCardKind } from '../../components/BoardCardArt.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { youTubeThumbnail } from '../../components/editor/YouTubeEmbed.js';
-import { useTalkUnreadShared, useWebmailUnread } from '../../context/ChatLauncherContext.jsx';
+import { useLetterUnread, useTalkUnreadShared, useWebmailUnread } from '../../context/ChatLauncherContext.jsx';
+import { crmService } from '../../services/crmService.js';
 
 // 대시보드 맨 위 바로가기: 메일, 그룹톡(사내 메신저), 영업관리(노션 연동).
 // 안 읽은 수는 상단(AppShell)이 센 값을 같이 쓴다.
@@ -43,6 +44,168 @@ function DashboardQuickBar() {
         </Link>
       </div>
       <p className="gw-quickbar-note">영업관리는 그룹웨어 안에서 열립니다. 노션 로그인은 필요 없습니다.</p>
+    </section>
+  );
+}
+
+
+// 공지사항 위에 붙는 영업관리 요약 + 기본 메뉴. 카드와 메뉴를 누르면
+// 해당 상세 화면으로 바로 넘어간다. 조사대상은 그룹웨어 DB라 노션 토큰이
+// 없어도 수치가 나오고, 업체관리(노션) 수치는 연동 전이면 비워 두고 안내한다.
+const SALES_STAGES = ['발굴', '첫 연락', '상담·미팅', '제안·견적', '협상', '계약 완료', '보류', '실패'];
+const SALES_HOME_CSS = `
+.gw-sales-home{margin:14px 0;padding:18px 20px 16px}
+.gw-sales-home .gw-panel-heading{margin-bottom:12px}
+.gw-sales-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.gw-sales-card{display:grid;gap:2px;border:1px solid var(--gw-border);border-radius:14px;padding:13px 15px;background:#fcfdfd;color:var(--gw-text);text-decoration:none;transition:border-color .15s,background .15s,transform .15s}
+.gw-sales-card:hover{border-color:#2e4753;background:#f6f9fa;transform:translateY(-1px)}
+.gw-sales-card:focus-visible,.gw-sales-chip:focus-visible,.gw-sales-menu a:focus-visible,.gw-sales-due a:focus-visible{outline:3px solid rgba(46,71,83,.35);outline-offset:2px}
+.gw-sales-card span{color:#5b6d74;font-size:12.5px;font-weight:700}
+.gw-sales-card strong{font-size:23px;font-weight:850;line-height:1.2;color:var(--gw-navy-950)}
+.gw-sales-card small{color:#6b7c83;font-size:12px}
+.gw-sales-card.is-alert strong{color:#c2410c}
+.gw-sales-stages{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.gw-sales-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--gw-border);border-radius:999px;padding:5px 11px;background:#fff;color:var(--gw-text);font-size:12.5px;font-weight:650;text-decoration:none}
+.gw-sales-chip:hover{border-color:#2e4753;background:#f6f9fa}
+.gw-sales-chip b{color:var(--gw-blue-700)}
+.gw-sales-due{margin-top:12px;border-top:1px dashed #e3ecec;padding-top:10px}
+.gw-sales-due h3{margin:0 0 6px;font-size:13px;font-weight:800;color:var(--gw-navy-950)}
+.gw-sales-due ul{margin:0;padding:0;list-style:none}
+.gw-sales-due li a{display:flex;gap:10px;align-items:baseline;padding:5px 2px;color:var(--gw-text);font-size:13.5px;text-decoration:none}
+.gw-sales-due li a:hover span{text-decoration:underline}
+.gw-sales-due time{flex:none;color:#b45309;font-weight:750;font-variant-numeric:tabular-nums}
+.gw-sales-due small{color:#6b7c83}
+.gw-sales-note{margin:10px 0 0;color:#6b7c83;font-size:12.5px;line-height:1.55}
+.gw-sales-menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:14px;border-top:1px dashed #e3ecec;padding-top:14px}
+.gw-sales-menu a{position:relative;display:grid;place-items:center;gap:3px;min-height:58px;border:1px solid var(--gw-border);border-radius:12px;padding:9px 6px;background:#fff;color:var(--gw-text);font-size:13.5px;font-weight:750;text-align:center;text-decoration:none}
+.gw-sales-menu a:hover{border-color:#2e4753;background:#f6f9fa}
+.gw-sales-menu small{color:#6b7c83;font-size:11.5px;font-weight:600}
+.gw-sales-menu b{position:absolute;top:6px;right:6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#e5484d;color:#fff;font-size:11px;line-height:20px}
+@media (max-width:760px){.gw-sales-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gw-sales-menu{grid-template-columns:repeat(3,minmax(0,1fr))}.gw-sales-home{padding:16px 14px 14px}}
+`;
+
+function SalesHomePanel({ boards }) {
+  const mail = useWebmailUnread();
+  const talk = useTalkUnreadShared();
+  const letters = useLetterUnread();
+  const [prospects, setProspects] = useState(null);
+  const [targets, setTargets] = useState(null);
+  const [targetsFailed, setTargetsFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    crmService.prospects()
+      .then((d) => { if (alive) setProspects(d.rows || []); })
+      .catch(() => { if (alive) setProspects([]); });
+    crmService.list('targets')
+      .then((d) => { if (alive) setTargets(d.rows || []); })
+      .catch(() => { if (alive) { setTargets([]); setTargetsFailed(true); } });
+    return () => { alive = false; };
+  }, []);
+
+  const today = (() => {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  })();
+  const weekEnd = (() => {
+    const d = new Date(`${today}T00:00:00`);
+    d.setDate(d.getDate() + 7);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  })();
+  const prospectOpen = (prospects || []).filter((r) => r.status === '조사중').length;
+  const dueOf = (r) => String(r.props?.['다음 연락일'] || '').slice(0, 10);
+  const rows = targets || [];
+  const overdue = rows.filter((r) => dueOf(r) && dueOf(r) < today).length;
+  const dueToday = rows.filter((r) => dueOf(r) === today).length;
+  const dueWeek = rows.filter((r) => dueOf(r) >= today && dueOf(r) <= weekEnd).length;
+  const upcoming = rows
+    .filter((r) => dueOf(r) >= today)
+    .sort((a, b) => dueOf(a).localeCompare(dueOf(b)))
+    .slice(0, 3);
+  const stageCount = (stage) => rows.filter((r) => r.props?.['단계'] === stage).length;
+  const companyName = (r) => r.props?.['업체명'] || Object.values(r.props || {}).find(Boolean) || '업체';
+  const archive = (boards || []).find((b) => String(b.name || '').includes('자료실'));
+  const countText = (value, unit) => (value === null ? '…' : `${value}${unit}`);
+  const badge = (n) => n > 0 && <b>{n > 99 ? '99+' : n}</b>;
+  const menus = [
+    ['조사대상', '/crm?view=prospects', prospects === null ? '' : `조사중 ${prospectOpen}곳`, 0],
+    ['업체관리', '/crm?view=targets', targetsFailed ? '노션 연동 후 표시' : countText(targets === null ? null : rows.length, '곳'), 0],
+    ['진행 기록', '/crm?view=records', '영업 진행 내역', 0],
+    ['계약 관리', '/crm?view=contracts', '계약 현황', 0],
+    ['메일', '/webmail', mail > 0 ? `안 읽은 메일 ${mail}통` : '개인 · 공용', mail],
+    ['그룹톡', '/talk', talk > 0 ? `안 읽은 메시지 ${talk}개` : '사내 메신저', talk],
+    ['사내레터', '/letters', letters > 0 ? `안 읽은 레터 ${letters}개` : '쪽지함', letters],
+    ['자료실', archive ? `/boards/${archive.slug}` : '/boards', '파일 · 자료', 0],
+    ['게시판', '/boards', '공지 · 글 목록', 0],
+    ['조직도', '/organization', '직원 · 부서', 0],
+  ];
+
+  return (
+    <section className="gw-panel gw-sales-home" aria-labelledby="dashboard-sales-title">
+      <style>{SALES_HOME_CSS}</style>
+      <div className="gw-panel-heading">
+        <h2 id="dashboard-sales-title">영업관리</h2>
+        <Link to="/crm">영업관리 전체 보기</Link>
+      </div>
+      <div className="gw-sales-cards">
+        <Link className="gw-sales-card" to="/crm?view=prospects">
+          <span>조사대상</span>
+          <strong>{countText(prospects === null ? null : prospectOpen, '곳')}</strong>
+          <small>조사중 · 전체 {prospects === null ? '…' : `${prospects.length}곳`}</small>
+        </Link>
+        <Link className="gw-sales-card" to="/crm?view=targets">
+          <span>업체관리</span>
+          <strong>{targetsFailed ? '—' : countText(targets === null ? null : rows.length, '곳')}</strong>
+          <small>{targetsFailed ? '노션 연동 후 표시됩니다' : '등록된 업체 전체'}</small>
+        </Link>
+        <Link className="gw-sales-card" to="/crm?view=targets&due=today">
+          <span>오늘 연락</span>
+          <strong>{targetsFailed ? '—' : countText(targets === null ? null : dueToday, '곳')}</strong>
+          <small>이번 주 {targetsFailed || targets === null ? '—' : `${dueWeek}곳`}</small>
+        </Link>
+        <Link className={`gw-sales-card${overdue > 0 ? ' is-alert' : ''}`} to="/crm?view=targets&due=overdue">
+          <span>연락 지연</span>
+          <strong>{targetsFailed ? '—' : countText(targets === null ? null : overdue, '곳')}</strong>
+          <small>다음 연락일이 지난 업체</small>
+        </Link>
+      </div>
+      {!targetsFailed && targets !== null && (
+        <div className="gw-sales-stages" aria-label="업체관리 단계별 수">
+          {SALES_STAGES.map((stage) => (
+            <Link key={stage} className="gw-sales-chip" to={`/crm?view=targets&stage=${encodeURIComponent(stage)}`}>
+              {stage} <b>{stageCount(stage)}</b>
+            </Link>
+          ))}
+        </div>
+      )}
+      {!targetsFailed && targets !== null && (
+        <div className="gw-sales-due">
+          <h3>다음 연락 예정</h3>
+          {upcoming.length > 0 ? (
+            <ul>
+              {upcoming.map((r) => (
+                <li key={r.id}>
+                  <Link to={`/crm?company=${encodeURIComponent(r.id)}`}>
+                    <time dateTime={dueOf(r)}>{dueOf(r)}</time>
+                    <span>{companyName(r)}</span>
+                    {r.props?.['단계'] && <small>{r.props['단계']}</small>}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="gw-sales-note">예정된 다음 연락이 없습니다.</p>}
+        </div>
+      )}
+      {targetsFailed && (
+        <p className="gw-sales-note">업체관리 수치는 노션 연동 토큰이 등록된 뒤 표시됩니다. 조사대상 수치와 아래 메뉴 이동은 지금 바로 쓸 수 있습니다.</p>
+      )}
+      <nav className="gw-sales-menu" aria-label="기본 메뉴">
+        {menus.map(([label, to, sub, n]) => (
+          <Link key={label} to={to}>{label}{sub && <small>{sub}</small>}{badge(n)}</Link>
+        ))}
+      </nav>
     </section>
   );
 }
@@ -349,6 +512,8 @@ export default function DashboardPage() {
       <DashboardQuickBar />
       <ProfileCard />
       <BusinessCardPanel />
+
+      <SalesHomePanel boards={boards} />
 
       <div className="gw-panel gw-panel--feeds">
         <PostLines title="공지사항" posts={notices} to={`/boards/${NOTICE_SLUG}`} emptyText="등록된 공지가 없습니다." />
