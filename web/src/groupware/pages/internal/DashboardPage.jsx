@@ -117,6 +117,33 @@ function axisTicks(max, steps = 4) {
   return { top, ticks: Array.from({ length: steps + 1 }, (_, i) => step * i) };
 }
 
+// 차트 글자가 막대·꺾은선과 겹쳐도 읽히도록 배경색 윤곽을 두른다.
+const CHART_HALO = { paintOrder: 'stroke', stroke: '#fcfdfd', strokeWidth: 3.5, strokeLinejoin: 'round' };
+const VALUE_HALO = { ...CHART_HALO, strokeWidth: 4.5 };
+
+// 막대 값과 꺾은선 값이 같은 자리에서 겹치지 않게 라벨 위치를 정한다.
+// items: [{ count, amount, barTop, pointY, barH }] → [{ countY, countInside, amountY }]
+function comboLabels(items, padT) {
+  return items.map((d) => {
+    let countY = d.barTop - 5;
+    let countInside = false;
+    if (d.count > 0 && countY < 11 && d.barH >= 18) { countY = d.barTop + 13; countInside = true; }
+    let amountY = d.pointY - 10;
+    if (d.amount > 0 && amountY < 11) amountY = d.pointY + 17;
+    if (d.count > 0 && d.amount > 0 && Math.abs(amountY - countY) < 13) {
+      if (countY - 13 >= 11) {
+        amountY = countY - 13;
+      } else if (d.barH >= 18) {
+        countY = d.barTop + 13; countInside = true;
+        amountY = Math.max(11, d.pointY - 10);
+      } else {
+        amountY = countY + 13;
+      }
+    }
+    return { countY: Math.max(11, countY), countInside, amountY: Math.max(11, amountY) };
+  });
+}
+
 // 세로막대(건수, 왼쪽 축) + 꺾은선(금액, 오른쪽 축) 복수 축 복합 차트.
 function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCount, formatAmount, ariaLabel }) {
   const W = 640; const H = 186;
@@ -131,6 +158,10 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
   const yAmount = (v) => padT + plotH - (v / amountAxis.top) * plotH;
   const linePoints = data.map((d, i) => `${xOf(i)},${yAmount(d.amount)}`).join(' ');
   const hasAmount = data.some((d) => d.amount > 0);
+  const labels = comboLabels(data.map((d) => {
+    const barH = Math.max(d.count > 0 ? 3 : 0, padT + plotH - yCount(d.count));
+    return { count: d.count, amount: d.amount, barTop: padT + plotH - barH, pointY: yAmount(d.amount), barH };
+  }), padT);
   return (
     <div>
       <ul className="gw-sales-legend" aria-hidden="true">
@@ -141,12 +172,12 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
         {countAxis.ticks.map((t, i) => (
           <g key={`grid-${t}`}>
             <line x1={padL} x2={W - padR} y1={yCount(t)} y2={yCount(t)} stroke={i === 0 ? '#cbd5e1' : '#e8eef2'} strokeWidth="1" />
-            <text x={padL - 6} y={yCount(t) + 4} textAnchor="end" fontSize="8.8" fill="#64748b">{formatCount(t)}</text>
-            <text x={W - padR + 6} y={yCount(t) + 4} fontSize="8.8" fill="#64748b">{formatAmount(amountAxis.ticks[i])}</text>
+            <text x={padL - 6} y={yCount(t) + 4} textAnchor="end" fontSize="8.8" fill="#64748b" {...CHART_HALO}>{formatCount(t)}</text>
+            <text x={W - padR + 6} y={yCount(t) + 4} fontSize="8.8" fill="#64748b" {...CHART_HALO}>{formatAmount(amountAxis.ticks[i])}</text>
           </g>
         ))}
-        <text x={padL - 6} y={padT - 12} textAnchor="end" fontSize="8.8" fontWeight="700" fill={barColor}>{barLabel}</text>
-        <text x={W - padR + 6} y={padT - 12} fontSize="8.8" fontWeight="700" fill={lineColor}>{lineLabel}</text>
+        <text x={padL - 6} y={padT - 12} textAnchor="end" fontSize="8.8" fontWeight="700" fill={barColor} {...CHART_HALO}>{barLabel}</text>
+        <text x={W - padR + 6} y={padT - 12} fontSize="8.8" fontWeight="700" fill={lineColor} {...CHART_HALO}>{lineLabel}</text>
         {data.map((d, i) => {
           const h = Math.max(d.count > 0 ? 3 : 0, padT + plotH - yCount(d.count));
           const rect = (
@@ -160,10 +191,12 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
                   {rect}
                 </Link>
               ) : rect}
-              <text x={xOf(i)} y={padT + plotH - h - 5} textAnchor="middle" fontSize="9.2" fontWeight="750" fill="#334155">
+              <text x={xOf(i)} y={labels[i].countY} textAnchor="middle" fontSize="9.2" fontWeight="750"
+                fill={labels[i].countInside ? '#ffffff' : '#334155'}
+                {...(labels[i].countInside ? { ...VALUE_HALO, stroke: barColor } : VALUE_HALO)}>
                 {d.count > 0 ? formatCount(d.count) : ''}
               </text>
-              <text x={xOf(i)} y={H - 14} textAnchor="middle" fontSize="9.2" fill="#5b6d74">{d.label}</text>
+              <text x={xOf(i)} y={H - 14} textAnchor="middle" fontSize="9.2" fill="#5b6d74" {...CHART_HALO}>{d.label}</text>
             </g>
           );
         })}
@@ -176,7 +209,7 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
                   <title>{`${d.label} ${formatAmount(d.amount)}`}</title>
                 </circle>
                 {d.amount > 0 && (
-                  <text x={xOf(i)} y={yAmount(d.amount) - 10} textAnchor="middle" fontSize="9.2" fontWeight="750" fill={lineColor}>
+                  <text x={xOf(i)} y={labels[i].amountY} textAnchor="middle" fontSize="9.2" fontWeight="750" fill={lineColor} {...VALUE_HALO}>
                     {formatAmount(d.amount)}
                   </text>
                 )}
