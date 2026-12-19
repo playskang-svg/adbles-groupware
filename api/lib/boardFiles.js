@@ -97,6 +97,27 @@ rpc('get_board_attachment_path', async (ctx, params) => {
   };
 });
 
+
+// 파일 저장소: R2(FILES)가 켜져 있으면 R2, 아니면 그룹톡 KV(CHAT_FILES)에 board: 접두사로 보관한다.
+// KV 값 상한(25MiB)보다 큰 파일은 R2 없이는 올릴 수 없다.
+const KV_MAX_BYTES = 25 * 1048576;
+async function filePut(env, key, body, contentType, uploader) {
+  if (env.FILES) return env.FILES.put(key, body, { httpMetadata: { contentType }, customMetadata: { uploader } });
+  const bytes = body instanceof Uint8Array ? body : new Uint8Array(await new Response(body).arrayBuffer());
+  if (bytes.byteLength > KV_MAX_BYTES) fail(400, 'attachment_size_exceeded', '22023');
+  return env.CHAT_FILES.put(`board:${key}`, bytes, { metadata: { contentType } });
+}
+async function fileGet(env, key) {
+  if (env.FILES) return env.FILES.get(key);
+  const buf = await env.CHAT_FILES.get(`board:${key}`, 'arrayBuffer');
+  return buf ? { body: buf, size: buf.byteLength } : null;
+}
+async function fileDelete(env, keys) {
+  const list = Array.isArray(keys) ? keys : [keys];
+  if (env.FILES) return env.FILES.delete(list);
+  return Promise.all(list.map((k) => env.CHAT_FILES.delete(`board:${k}`)));
+}
+
 const asciiName = (name) => name.replace(/[^\x20-\x7e]|["\\]/g, '_');
 
 async function serveAttachment(ctx) {
@@ -107,7 +128,7 @@ async function serveAttachment(ctx) {
   // 서명 주소로 들어오면 서명에 박힌 사용자로 권한을 다시 확인한다(그 사이 권한이 회수됐을 수 있다).
   const access = ctx._boardAccess ?? new BoardAccess(env, await loadActor(env, userId));
   const a = await authorizeAttachmentRead(env, access, attachmentId);
-  const object = await env.FILES.get(a.storage_path);
+  const object = await fileGet(env, a.storage_path);
   if (!object) fail(404, 'attachment_file_missing', 'P0002');
   const isImage = /^image\/(jpeg|png|webp|gif)$/.test(a.mime_type);
   const inline = isImage && ctx.query.download !== '1';
@@ -204,7 +225,7 @@ export async function uploadInlineBoardImage(ctx) {
 
   const id = uuid();
   const key = `${boardId}/${access.userId}/inline/${postId}/${uuid()}.${EXTENSION_BY_FORMAT[format]}`;
-  await env.FILES.put(key, bytes, { httpMetadata: { contentType: MIME_BY_FORMAT[format] }, customMetadata: { uploader: access.userId } });
+  await filePut(env, key, bytes, MIME_BY_FORMAT[format], access.userId);
   const name = originalName.slice(0, 255);
   try {
     await run(env,
@@ -213,7 +234,7 @@ export async function uploadInlineBoardImage(ctx) {
        VALUES (?,?,?,?,?,?,?,?,'inline_image','pending',?,?,?,'center','medium',?)`,
       id, boardId, postId, key, name, MIME_BY_FORMAT[format], file.size, access.userId, dims.width, dims.height, format, inHours(24));
   } catch (e) {
-    await env.FILES.delete(key);
+    await fileDelete(env, key);
     throw e;
   }
   return json({ attachment: { id, original_name: name, mime_type: MIME_BY_FORMAT[format], file_size: file.size, image_width: dims.width, image_height: dims.height, purpose: 'inline_image' } });
@@ -240,7 +261,7 @@ export async function uploadGeneralAttachment(ctx) {
   const safeName = originalName.normalize('NFKC').replace(SAFE_FILE, '-').replace(/^-+|-+$/g, '') || 'attachment';
   const id = uuid();
   const key = `${boardId}/${access.userId}/general/${postId}/${uuid()}-${safeName}`;
-  await env.FILES.put(key, file.stream(), { httpMetadata: { contentType: mime }, customMetadata: { uploader: access.userId } });
+  await filePut(env, key, file.stream(), mime, access.userId);
   const name = originalName.slice(0, 255);
   try {
     await batch(env, [
@@ -249,7 +270,7 @@ export async function uploadGeneralAttachment(ctx) {
       stmt(env, `UPDATE board_posts SET attachment_count=(SELECT COUNT(*) FROM board_attachments a WHERE a.post_id=? AND a.deleted_at IS NULL AND a.lifecycle_status='active') WHERE id=?`, postId, postId),
     ]);
   } catch (e) {
-    await env.FILES.delete(key);
+    await fileDelete(env, key);
     throw e;
   }
   return json({ attachment: { id, original_name: name, mime_type: mime, file_size: file.size, purpose: 'general_attachment' } });
@@ -272,6 +293,7 @@ export async function collectCleanupTargets(env, limit = 200) {
 
 // shortcut: R2 목록은 한 번에 1000개씩 최대 3쪽만 훑고, 다음 실행이 이어 받도록 커서를 internal_secrets 에 둔다. 버킷이 매우 커지면 한 바퀴 도는 데 여러 날이 걸린다.
 async function findOrphans(env, limit) {
+  if (!env.FILES) return []; // KV 폴백에서는 고아 파일 스캔을 하지 않는다
   const cursorRow = await first(env, "SELECT value FROM internal_secrets WHERE key='board_cleanup_cursor'");
   let cursor = cursorRow?.value || undefined;
   const found = [];
@@ -327,7 +349,7 @@ export async function runBoardAttachmentCleanup(env, { dryRun = false, attachmen
   };
   if (dryRun) return { dry_run: true, ...summary };
   if (!targets.length) return { dry_run: false, ...summary, removed: 0, finalized: 0 };
-  await env.FILES.delete(targets.map((t) => t.storage_path));
+  await fileDelete(env, targets.map((t) => t.storage_path));
   const finalizedIds = targets.filter((t) => t.kind === 'attachment').map((t) => t.attachment_id);
   const finalized = await finalizeCleanup(env, finalizedIds);
   return { dry_run: false, ...summary, removed: targets.length, finalized };
