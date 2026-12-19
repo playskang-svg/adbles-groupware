@@ -60,7 +60,7 @@ const SALES_HOME_CSS = `
 .gw-sales-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .gw-sales-card{display:grid;gap:2px;border:1px solid var(--gw-border);border-radius:14px;padding:13px 15px;background:#fcfdfd;color:var(--gw-text);text-decoration:none;transition:border-color .15s,background .15s,transform .15s}
 .gw-sales-card:hover{border-color:#2e4753;background:#f6f9fa;transform:translateY(-1px)}
-.gw-sales-card:focus-visible,.gw-sales-chip:focus-visible,.gw-sales-nav a:focus-visible,.gw-sales-bar:focus-visible,.gw-sales-due a:focus-visible{outline:3px solid rgba(46,71,83,.35);outline-offset:2px}
+.gw-sales-card:focus-visible,.gw-sales-chip:focus-visible,.gw-sales-nav a:focus-visible,.gw-sales-due a:focus-visible{outline:3px solid rgba(46,71,83,.35);outline-offset:2px}
 .gw-sales-card span{color:#5b6d74;font-size:12.5px;font-weight:700}
 .gw-sales-card strong{font-size:23px;font-weight:850;line-height:1.2;color:var(--gw-navy-950)}
 .gw-sales-card small{color:#6b7c83;font-size:12px}
@@ -81,24 +81,152 @@ const SALES_HOME_CSS = `
 .gw-sales-nav a{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--gw-border);border-radius:999px;padding:7px 14px;background:#fff;color:var(--gw-text);font-size:13px;font-weight:750;text-decoration:none}
 .gw-sales-nav a:hover{border-color:#2e4753;background:#f6f9fa}
 .gw-sales-nav a.is-primary{background:#2e4753;border-color:#2e4753;color:#fff}
-.gw-sales-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
-.gw-sales-chart{border:1px solid var(--gw-border);border-radius:14px;padding:13px 15px;background:#fcfdfd}
-.gw-sales-chart h3{margin:0 0 10px;font-size:13px;font-weight:800;color:var(--gw-navy-950)}
-.gw-sales-bar{display:grid;grid-template-columns:74px 1fr 64px;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;color:var(--gw-text);text-decoration:none}
-a.gw-sales-bar:hover span:first-child{text-decoration:underline}
-.gw-sales-bar .track{height:10px;border-radius:999px;background:#eef2f7;overflow:hidden}
-.gw-sales-bar .fill{display:block;height:100%;border-radius:999px;background:#2563eb}
-.gw-sales-bar b{text-align:right;font-variant-numeric:tabular-nums;color:#334155}
+.gw-sales-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.gw-sales-chart{border:1px solid var(--gw-border);border-radius:12px;padding:9px 12px 7px;background:#fcfdfd;min-width:0}
+.gw-sales-chart.is-wide{grid-column:1/-1}
+.gw-sales-chart h3{margin:0;font-size:12.5px;font-weight:800;color:var(--gw-navy-950)}
+.gw-sales-legend{display:flex;flex-wrap:wrap;gap:4px 10px;margin:2px 0 0;padding:0;list-style:none;font-size:11px;color:#5b6d74}
+.gw-sales-legend li{display:inline-flex;align-items:center;gap:5px}
+.gw-sales-legend .sw{width:10px;height:10px;border-radius:3px;flex:none}
+.gw-sales-legend .ln{width:16px;height:3px;border-radius:999px;flex:none}
+.gw-sales-svg{display:block;width:100%;height:auto}
+.gw-sales-svg text{font-family:inherit}
+.gw-sales-svg a{cursor:pointer}
+.gw-sales-svg a:hover rect{opacity:.78}
+.gw-sales-svg a:focus-visible{outline:3px solid rgba(46,71,83,.35);outline-offset:2px}
 .gw-sales-chart-empty{color:#6b7c83;font-size:12.5px;padding:8px 0}
-.gw-sales-months{display:flex;align-items:flex-end;gap:8px;height:92px;padding-top:4px}
-.gw-sales-month{flex:1;display:grid;justify-items:center;align-content:end;gap:4px;font-size:11.5px;color:#6b7c83}
-.gw-sales-month .mb{width:70%;max-width:34px;border-radius:6px 6px 0 0;background:#0f766e}
-.gw-sales-month .mv{font-weight:750;color:#334155}
-@media (max-width:760px){.gw-sales-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gw-sales-charts{grid-template-columns:1fr}.gw-sales-home{padding:16px 14px 14px}}
+.gw-sales-donut{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.gw-sales-donut ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:12px}
+.gw-sales-donut li a{display:inline-flex;align-items:center;gap:7px;color:var(--gw-text);text-decoration:none}
+.gw-sales-donut li a:hover span{text-decoration:underline}
+.gw-sales-donut .sw{width:10px;height:10px;border-radius:3px;flex:none}
+.gw-sales-donut b{font-variant-numeric:tabular-nums;color:#334155}
+@media (max-width:760px){.gw-sales-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gw-sales-charts{grid-template-columns:1fr}.gw-sales-home{padding:16px 14px 14px}.gw-sales-chart{padding:12px 10px}}
 `;
 
 // 핵심지표 숫자 표기. 아직 불러오는 중(null)이면 …로 둔다.
 const countText = (value, unit) => (value === null || value === undefined ? '…' : `${value}${unit}`);
+
+// 차트 축 눈금: 최대값을 보기 좋은 간격으로 나눈다. 데이터가 0이어도 축은 그린다.
+function axisTicks(max, steps = 4) {
+  if (!max || max <= 0) return { top: steps, ticks: Array.from({ length: steps + 1 }, (_, i) => i) };
+  const raw = max / steps;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
+  const top = step * steps;
+  return { top, ticks: Array.from({ length: steps + 1 }, (_, i) => step * i) };
+}
+
+// 세로막대(건수, 왼쪽 축) + 꺾은선(금액, 오른쪽 축) 복수 축 복합 차트.
+function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCount, formatAmount, ariaLabel }) {
+  const W = 640; const H = 186;
+  const padL = 38; const padR = 54; const padT = 22; const padB = 28;
+  const plotW = W - padL - padR; const plotH = H - padT - padB;
+  const countAxis = axisTicks(Math.max(...data.map((d) => d.count), 0));
+  const amountAxis = axisTicks(Math.max(...data.map((d) => d.amount), 0));
+  const slot = plotW / Math.max(1, data.length);
+  const barW = Math.min(44, slot * 0.52);
+  const xOf = (i) => padL + slot * i + slot / 2;
+  const yCount = (v) => padT + plotH - (v / countAxis.top) * plotH;
+  const yAmount = (v) => padT + plotH - (v / amountAxis.top) * plotH;
+  const linePoints = data.map((d, i) => `${xOf(i)},${yAmount(d.amount)}`).join(' ');
+  const hasAmount = data.some((d) => d.amount > 0);
+  return (
+    <div>
+      <ul className="gw-sales-legend" aria-hidden="true">
+        <li><span className="sw" style={{ background: barColor }} />{barLabel} (왼쪽 축)</li>
+        <li><span className="ln" style={{ background: lineColor }} />{lineLabel} (오른쪽 축)</li>
+      </ul>
+      <svg className="gw-sales-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={ariaLabel}>
+        {countAxis.ticks.map((t, i) => (
+          <g key={`grid-${t}`}>
+            <line x1={padL} x2={W - padR} y1={yCount(t)} y2={yCount(t)} stroke={i === 0 ? '#cbd5e1' : '#e8eef2'} strokeWidth="1" />
+            <text x={padL - 6} y={yCount(t) + 4} textAnchor="end" fontSize="11" fill="#64748b">{formatCount(t)}</text>
+            <text x={W - padR + 6} y={yCount(t) + 4} fontSize="11" fill="#64748b">{formatAmount(amountAxis.ticks[i])}</text>
+          </g>
+        ))}
+        <text x={padL - 6} y={padT - 12} textAnchor="end" fontSize="11" fontWeight="700" fill={barColor}>{barLabel}</text>
+        <text x={W - padR + 6} y={padT - 12} fontSize="11" fontWeight="700" fill={lineColor}>{lineLabel}</text>
+        {data.map((d, i) => {
+          const h = Math.max(d.count > 0 ? 3 : 0, padT + plotH - yCount(d.count));
+          const rect = (
+            <rect x={xOf(i) - barW / 2} y={padT + plotH - h} width={barW} height={h} rx="4" fill={barColor} />
+          );
+          return (
+            <g key={d.label}>
+              {d.to ? (
+                <Link to={d.to} aria-label={`${d.label} ${formatCount(d.count)}`}>
+                  <title>{`${d.label} ${formatCount(d.count)} · ${formatAmount(d.amount)}`}</title>
+                  {rect}
+                </Link>
+              ) : rect}
+              <text x={xOf(i)} y={padT + plotH - h - 5} textAnchor="middle" fontSize="11.5" fontWeight="750" fill="#334155">
+                {d.count > 0 ? formatCount(d.count) : ''}
+              </text>
+              <text x={xOf(i)} y={H - 14} textAnchor="middle" fontSize="11.5" fill="#5b6d74">{d.label}</text>
+            </g>
+          );
+        })}
+        {hasAmount && (
+          <>
+            <polyline points={linePoints} fill="none" stroke={lineColor} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />
+            {data.map((d, i) => (
+              <g key={`pt-${d.label}`}>
+                <circle cx={xOf(i)} cy={yAmount(d.amount)} r="4" fill="#fff" stroke={lineColor} strokeWidth="2.5">
+                  <title>{`${d.label} ${formatAmount(d.amount)}`}</title>
+                </circle>
+                {d.amount > 0 && (
+                  <text x={xOf(i)} y={yAmount(d.amount) - 10} textAnchor="middle" fontSize="11.5" fontWeight="750" fill={lineColor}>
+                    {formatAmount(d.amount)}
+                  </text>
+                )}
+              </g>
+            ))}
+          </>
+        )}
+      </svg>
+    </div>
+  );
+}
+
+// 원형(도넛) 차트. 범례에 값과 비율을 같이 적는다.
+function DonutChart({ data, ariaLabel }) {
+  const total = data.reduce((sum, d) => sum + d.count, 0);
+  const R = 62; const C = 2 * Math.PI * R;
+  let offset = 0;
+  const segments = data.map((d) => {
+    const frac = total > 0 ? d.count / total : 0;
+    const seg = { ...d, frac, dash: `${Math.max(0, frac * C - (frac > 0 ? 2 : 0))} ${C}`, offset: -offset * C };
+    offset += frac;
+    return seg;
+  });
+  return (
+    <div className="gw-sales-donut">
+      <svg width="128" height="128" viewBox="0 0 168 168" role="img" aria-label={ariaLabel}>
+        <circle cx="84" cy="84" r={R} fill="none" stroke="#eef2f7" strokeWidth="26" />
+        {segments.filter((s) => s.frac > 0).map((s) => (
+          <circle key={s.label} cx="84" cy="84" r={R} fill="none" stroke={s.color} strokeWidth="26"
+            strokeDasharray={s.dash} strokeDashoffset={s.offset} transform="rotate(-90 84 84)">
+            <title>{`${s.label} ${s.count}곳`}</title>
+          </circle>
+        ))}
+        <text x="84" y="80" textAnchor="middle" fontSize="22" fontWeight="850" fill="#0f2a3a">{total}곳</text>
+        <text x="84" y="100" textAnchor="middle" fontSize="11.5" fill="#6b7c83">전체 업체</text>
+      </svg>
+      <ul>
+        {segments.map((s) => (
+          <li key={s.label}>
+            <Link to={s.to}>
+              <span className="sw" style={{ background: s.color }} />
+              <span>{s.label}</span>
+              <b>{s.count}곳{total > 0 ? ` · ${Math.round(s.frac * 100)}%` : ''}</b>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 function SalesHomePanel() {
   const [prospects, setProspects] = useState(null);
@@ -158,8 +286,6 @@ function SalesHomePanel() {
     amount: targetAmount ? rows.filter((r) => r.props?.['단계'] === stage)
       .reduce((sum, r) => sum + num(r.props[targetAmount]), 0) : 0,
   }));
-  const maxStageCount = Math.max(1, ...stageRows.map((r) => r.count));
-  const maxStageAmount = Math.max(1, ...stageRows.map((r) => r.amount));
   const expectedSum = stageRows.reduce((sum, r) => sum + r.amount, 0);
   const dueBuckets = [
     ['연락 지연', overdue, '#dc2626', '/crm?view=targets&due=overdue'],
@@ -167,7 +293,6 @@ function SalesHomePanel() {
     ['이번 주', Math.max(0, dueWeek - dueToday), '#2563eb', '/crm?view=targets&due=week'],
     ['예정 없음', rows.filter((r) => !dueOf(r)).length, '#94a3b8', '/crm?view=targets'],
   ];
-  const maxDue = Math.max(1, ...dueBuckets.map((b) => b[1]));
   const contractRows = contracts || [];
   const contractAmount = amountFieldOf(contractSchema);
   const contractDateOf = (r) => {
@@ -183,17 +308,6 @@ function SalesHomePanel() {
     return { key, label: `${d.getMonth() + 1}월`, count: inMonth.length,
       amount: contractAmount ? inMonth.reduce((sum, r) => sum + num(r.props[contractAmount]), 0) : 0 };
   });
-  const maxMonthCount = Math.max(1, ...monthRows.map((r) => r.count));
-  const bar = (label, value, max, color, text, to) => {
-    const inner = (<>
-      <span>{label}</span>
-      <span className="track"><span className="fill" style={{ width: `${Math.round((value / max) * 100)}%`, background: color }} /></span>
-      <b>{text}</b>
-    </>);
-    return to
-      ? <Link key={label} className="gw-sales-bar" to={to}>{inner}</Link>
-      : <div key={label} className="gw-sales-bar">{inner}</div>;
-  };
 
   return (
     <section className="gw-panel gw-sales-home" aria-labelledby="dashboard-sales-title">
@@ -235,35 +349,38 @@ function SalesHomePanel() {
       )}
       {!targetsFailed && targets !== null && (
         <div className="gw-sales-charts">
-          <section className="gw-sales-chart" aria-label="단계별 업체 수">
-            <h3>단계별 업체 수</h3>
-            {rows.length ? stageRows.map((r) => bar(r.stage, r.count, maxStageCount, '#2563eb', `${r.count}곳`,
-              `/crm?view=targets&stage=${encodeURIComponent(r.stage)}`))
-              : <div className="gw-sales-chart-empty">업체가 없습니다.</div>}
-          </section>
-          <section className="gw-sales-chart" aria-label="단계별 예상 금액">
-            <h3>단계별 예상 금액{expectedSum > 0 ? ` · 합계 ${shortWon(expectedSum)}` : ''}</h3>
-            {expectedSum > 0 ? stageRows.map((r) => bar(r.stage, r.amount, maxStageAmount, '#0f766e', shortWon(r.amount)))
-              : <div className="gw-sales-chart-empty">예상 금액이 없습니다.</div>}
+          <section className="gw-sales-chart is-wide" aria-label="단계별 업체 수와 예상 금액">
+            <h3>단계별 업체 수 · 예상 금액{expectedSum > 0 ? ` (합계 ${shortWon(expectedSum)})` : ''}</h3>
+            {rows.length ? (
+              <ComboChart
+                ariaLabel="단계별 업체 수 세로막대와 예상 금액 꺾은선"
+                barLabel="업체 수" lineLabel="예상 금액" barColor="#2563eb" lineColor="#0f766e"
+                formatCount={(v) => `${v}곳`} formatAmount={(v) => (v > 0 ? shortWon(v) : '0')}
+                data={stageRows.map((r) => ({
+                  label: r.stage, count: r.count, amount: r.amount,
+                  to: `/crm?view=targets&stage=${encodeURIComponent(r.stage)}`,
+                }))}
+              />
+            ) : <div className="gw-sales-chart-empty">업체가 없습니다.</div>}
           </section>
           <section className="gw-sales-chart" aria-label="연락 일정">
             <h3>연락 일정</h3>
-            {rows.length ? dueBuckets.map(([label, count, color, to]) => bar(label, count, maxDue, color, `${count}곳`, to))
-              : <div className="gw-sales-chart-empty">업체가 없습니다.</div>}
+            {rows.length ? (
+              <DonutChart
+                ariaLabel="연락 일정 원형 차트"
+                data={dueBuckets.map(([label, count, color, to]) => ({ label, count, color, to }))}
+              />
+            ) : <div className="gw-sales-chart-empty">업체가 없습니다.</div>}
           </section>
           <section className="gw-sales-chart" aria-label="월별 계약">
             <h3>월별 계약 (최근 6개월)</h3>
-            {contractRows.length ? (
-              <div className="gw-sales-months">
-                {monthRows.map((r) => (
-                  <div key={r.key} className="gw-sales-month" title={`${r.key} ${r.count}건 · ${won(r.amount)}`}>
-                    <span className="mv">{r.count}건</span>
-                    <span className="mb" style={{ height: `${Math.max(3, Math.round((r.count / maxMonthCount) * 52))}px` }} />
-                    <span>{r.label}</span>
-                  </div>
-                ))}
-              </div>
-            ) : <div className="gw-sales-chart-empty">계약이 없습니다.</div>}
+            <ComboChart
+              ariaLabel="월별 계약 건수 세로막대와 계약 금액 꺾은선"
+              barLabel="계약 건수" lineLabel="계약 금액" barColor="#0f766e" lineColor="#d97706"
+              formatCount={(v) => `${v}건`} formatAmount={(v) => (v > 0 ? shortWon(v) : '0')}
+              data={monthRows.map((r) => ({ label: r.label, count: r.count, amount: r.amount }))}
+            />
+            {!contractRows.length && <div className="gw-sales-chart-empty">계약이 없습니다.</div>}
           </section>
         </div>
       )}
