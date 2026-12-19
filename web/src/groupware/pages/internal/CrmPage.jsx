@@ -87,6 +87,122 @@ function FieldInput({ field, value, onChange, relationOptions }) {
   );
 }
 
+// ---- CSV·엑셀 업로드 파싱 ----
+const IMPORT_COLS = ['업체명', '지역', '업종', '홈페이지', '홈페이지 상태', '전화', '이메일', '담당자', '제안 서비스', '근거', '출처', '확인일'];
+
+function parseCsvText(text) {
+  const rows = [];
+  let row = []; let cell = ''; let quoted = false;
+  const src = text.replace(/^﻿/, '');
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') { cell += '"'; i += 1; } else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i += 1;
+      row.push(cell); cell = '';
+      if (row.some((c) => c.trim())) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim())) rows.push(row);
+  return rows;
+}
+
+// xlsx(zip) 최소 파서: sharedStrings + 첫 시트만 읽는다. 무거운 라이브러리 없이 브라우저 기본 기능 사용.
+async function unzipEntries(buffer) {
+  const view = new DataView(buffer);
+  const bytes = new Uint8Array(buffer);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= 0; i -= 1) {
+    if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('엑셀 파일을 읽지 못했습니다.');
+  const count = view.getUint16(eocd + 10, true);
+  let offset = view.getUint32(eocd + 16, true);
+  const entries = {};
+  const decoder = new TextDecoder();
+  for (let n = 0; n < count; n += 1) {
+    if (view.getUint32(offset, true) !== 0x02014b50) break;
+    const method = view.getUint16(offset + 10, true);
+    const size = view.getUint32(offset + 20, true);
+    const nameLen = view.getUint16(offset + 28, true);
+    const extraLen = view.getUint16(offset + 30, true);
+    const commentLen = view.getUint16(offset + 32, true);
+    const localOffset = view.getUint32(offset + 42, true);
+    const name = decoder.decode(bytes.subarray(offset + 46, offset + 46 + nameLen));
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const localExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const data = bytes.subarray(dataStart, dataStart + size);
+    entries[name] = { method, data };
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  const read = async (name) => {
+    const entry = entries[name];
+    if (!entry) return '';
+    if (entry.method === 0) return decoder.decode(entry.data);
+    const stream = new Blob([entry.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Response(stream).text();
+  };
+  return { names: Object.keys(entries), read };
+}
+
+async function parseXlsx(buffer) {
+  const zip = await unzipEntries(buffer);
+  const sharedXml = await zip.read('xl/sharedStrings.xml');
+  const shared = [];
+  if (sharedXml) {
+    const doc = new DOMParser().parseFromString(sharedXml, 'text/xml');
+    doc.querySelectorAll('si').forEach((si) => {
+      shared.push([...si.querySelectorAll('t')].map((t) => t.textContent).join(''));
+    });
+  }
+  const sheetName = zip.names.find((n) => /^xl\/worksheets\/sheet1\.xml$/.test(n))
+    || zip.names.find((n) => /^xl\/worksheets\/.+\.xml$/.test(n));
+  if (!sheetName) throw new Error('엑셀 시트를 찾지 못했습니다.');
+  const doc = new DOMParser().parseFromString(await zip.read(sheetName), 'text/xml');
+  const colIndex = (ref) => {
+    const letters = (ref || '').replace(/[^A-Z]/g, '');
+    let idx = 0;
+    for (const ch of letters) idx = idx * 26 + (ch.charCodeAt(0) - 64);
+    return idx - 1;
+  };
+  const rows = [];
+  doc.querySelectorAll('row').forEach((rowEl) => {
+    const cells = [];
+    rowEl.querySelectorAll('c').forEach((c) => {
+      const idx = colIndex(c.getAttribute('r'));
+      const type = c.getAttribute('t');
+      let value = '';
+      if (type === 's') value = shared[Number(c.querySelector('v')?.textContent)] || '';
+      else if (type === 'inlineStr') value = [...c.querySelectorAll('t')].map((t) => t.textContent).join('');
+      else value = c.querySelector('v')?.textContent || '';
+      cells[idx] = value;
+    });
+    if (cells.some((c) => String(c || '').trim())) rows.push(cells.map((c) => c || ''));
+  });
+  return rows;
+}
+
+// 표(첫 행 머리글) -> 업로드 행 목록. 머리글 이름으로 열을 맞춘다.
+function tableToImportRows(table) {
+  if (!table.length) return [];
+  const head = table[0].map((h) => String(h || '').trim());
+  const index = Object.fromEntries(IMPORT_COLS.map((col) => [col, head.indexOf(col)]));
+  if (index['업체명'] < 0) throw new Error("첫 행에 '업체명' 열이 있어야 합니다. 양식을 내려받아 맞춰 주세요.");
+  return table.slice(1).map((cells) => {
+    const row = {};
+    for (const col of IMPORT_COLS) row[col] = index[col] >= 0 ? String(cells[index[col]] ?? '').trim() : '';
+    return row;
+  }).filter((row) => Object.values(row).some(Boolean));
+}
+
 const CRM_CSS = `
 .gw-crm-page,.gw-crm-page *{box-sizing:border-box}
 .gw-crm-page{max-width:1280px;margin:0 auto;padding:0 4px 32px;font-size:14px}
@@ -178,6 +294,12 @@ button.gw-crm-bar-row{cursor:pointer}
 .gw-crm-item-btns{display:flex;gap:6px;margin-top:7px}
 .gw-crm-item-btns button{min-height:34px;padding:6px 12px;border:1px solid #c9d1dd;border-radius:8px;background:#fff;font:inherit;font-size:13px;cursor:pointer}
 .gw-crm-small{font-size:12px;color:#64748b}
+.gw-crm-import{overflow-x:auto;margin-top:8px}
+.gw-crm-import table{border-collapse:collapse;width:100%;font-size:12px;min-width:720px}
+.gw-crm-import th,.gw-crm-import td{border:1px solid #e2e8f0;padding:6px 8px;text-align:left;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-import th{background:#f8fafc}
+.gw-crm-import tr.is-dup td{color:#b45309;background:#fffbeb}
+.gw-crm-import tr.is-bad td{color:#b91c1c;background:#fff1f2}
 @media (max-width:980px){.gw-crm-charts{grid-template-columns:1fr 1fr}}
 @media (max-width:640px){
   .gw-crm-dash{grid-template-columns:repeat(3,1fr)}
@@ -204,7 +326,9 @@ export default function CrmPage() {
   const [ownerFilter, setOwnerFilter] = useState('');
   const [dueFilter, setDueFilter] = useState('');
   const [sort, setSort] = useState('due');
-  const [perm, setPerm] = useState(null); // {me:{loginId,label,role}, members:[...]}
+  const [perm, setPerm] = useState(null);
+  const [importRows, setImportRows] = useState(null); // [{row,include,dup,error}]
+  const importFileRef = useRef(null); // {me:{loginId,label,role}, members:[...]}
   const formRef = useRef(null);
   // 입력 폼이 열리면 폼 위치로 스크롤하고 첫 입력칸에 포커스한다(아래쪽에 열려 안 보이는 문제 방지).
   useEffect(() => {
@@ -492,6 +616,92 @@ export default function CrmPage() {
     a.click();
     URL.revokeObjectURL(url);
   };
+
+
+  const downloadTemplate = () => {
+    const sample = '예시업체,경기 수원시,인테리어,http://example.co.kr,노후(HTTPS 없음),031-000-0000,,,리뉴얼,HTTPS 없음·공지 최종 2021년,http://example.co.kr,2026-12-19';
+    const blob = new Blob([`\ufeff${IMPORT_COLS.join(',')}\r\n${sample}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = '타겟업체-업로드-양식.csv'; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const onImportFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setError(''); setNotice('');
+    try {
+      let table;
+      if (/\.xlsx$/i.test(file.name)) {
+        table = await parseXlsx(await file.arrayBuffer());
+      } else {
+        const buffer = await file.arrayBuffer();
+        let text = new TextDecoder('utf-8').decode(buffer);
+        if (text.includes('\ufffd')) text = new TextDecoder('euc-kr').decode(buffer);
+        table = parseCsvText(text);
+      }
+      const rows = tableToImportRows(table);
+      if (!rows.length) { setError('읽을 행이 없습니다. 양식 열을 확인해 주세요.'); return; }
+      const seen = new Set(targets.map((r) => `${norm(companyName(r))}|${phoneOf(r).replace(/[^0-9]/g, '')}`));
+      const batchSeen = new Set();
+      setImportRows(rows.map((row) => {
+        const key = `${norm(row['업체명'])}|${row['전화'].replace(/[^0-9]/g, '')}`;
+        const dup = seen.has(key) || batchSeen.has(key);
+        batchSeen.add(key);
+        const error = row['업체명'] ? '' : '업체명 없음';
+        return { row, dup, error, include: !dup && !error };
+      }));
+    } catch (problem) {
+      setError(problem?.message || '파일을 읽지 못했습니다.');
+    }
+  };
+
+  const submitImport = async () => {
+    const selected = (importRows || []).filter((r) => r.include && !r.error);
+    if (!selected.length) { setError('등록할 행을 선택해 주세요.'); return; }
+    setBusy(true); setError('');
+    try {
+      const result = await crmService.importTargets(selected.map((r) => r.row));
+      const failText = result.failed?.length
+        ? ` 실패 ${result.failed.length}건(${result.failed.map((f) => `${f.name}: ${f.reason}`).join(' / ')})` : '';
+      setNotice(`업로드 등록 ${result.created}건, 중복 건너뜀 ${result.skipped}건.${failText}`);
+      setImportRows(null);
+      load();
+    } catch (problem) {
+      setError(problem?.message || '업로드 등록하지 못했습니다.');
+    } finally { setBusy(false); }
+  };
+
+  const importPanel = importRows && (
+    <section className="gw-crm-panel" aria-label="업로드 미리보기">
+      <h3>업로드 미리보기 {importRows.length}행</h3>
+      <p className="gw-crm-small">중복(업체명+전화)과 업체명 없는 행은 기본으로 건너뜁니다. 등록할 행만 체크하세요.</p>
+      <div className="gw-crm-import">
+        <table>
+          <thead><tr><th>등록</th><th>상태</th>{IMPORT_COLS.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+          <tbody>
+            {importRows.map((item, i) => (
+              <tr key={i} className={item.error ? 'is-bad' : item.dup ? 'is-dup' : ''}>
+                <td><input type="checkbox" checked={item.include} disabled={!!item.error}
+                  onChange={(e) => setImportRows(importRows.map((r, j) => (j === i ? { ...r, include: e.target.checked } : r)))}
+                  aria-label={`${item.row['업체명'] || i + 1}행 등록`} /></td>
+                <td>{item.error || (item.dup ? '중복' : '신규')}</td>
+                {IMPORT_COLS.map((c) => <td key={c} title={item.row[c]}>{item.row[c]}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="gw-crm-btns">
+        <button type="button" className="gw-crm-new" disabled={busy} onClick={submitImport}>
+          선택한 {importRows.filter((r) => r.include && !r.error).length}건 등록
+        </button>
+        <button type="button" className="gw-crm-back" disabled={busy} onClick={() => setImportRows(null)}>취소</button>
+      </div>
+    </section>
+  );
 
   const stageBadge = (stage) => stage ? (
     <span className="gw-crm-badge" style={{ background: STAGE_COLORS[stage] || '#475569' }}>{stage}</span>
@@ -969,12 +1179,20 @@ export default function CrmPage() {
           )}
 
           {formPanel}
+          {tab === 'targets' && importPanel}
 
           <div className="gw-crm-tools">
             {(tab === 'targets' ? isSuper : canEdit) && (
               <button type="button" className="gw-crm-new" onClick={() => openForm(tab)}>
                 {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 진행 기록' : '+ 새 계약'}
               </button>
+            )}
+            {tab === 'targets' && isSuper && (
+              <>
+                <button type="button" className="gw-crm-back" style={{ margin: 0 }} onClick={() => importFileRef.current?.click()}>CSV·엑셀 업로드</button>
+                <button type="button" className="gw-crm-back" style={{ margin: 0 }} onClick={downloadTemplate}>양식 다운로드</button>
+                <input ref={importFileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={onImportFile} aria-label="업체 업로드 파일" />
+              </>
             )}
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="업체코드·업체명·담당자·연락처 검색" aria-label="검색" />
             {tab === 'targets' && (

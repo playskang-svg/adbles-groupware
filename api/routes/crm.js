@@ -262,6 +262,50 @@ async function existingRow(env, id) {
   return toRow(page);
 }
 
+
+// ---- CSV·엑셀 일괄 등록(업체관리) ----
+const IMPORT_COLS = ['업체명','지역','업종','홈페이지','홈페이지 상태','전화','이메일','담당자','제안 서비스','근거','출처','확인일'];
+const normKey = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
+const phoneKey = (v) => String(v || '').replace(/[^0-9]/g, '');
+const dupKeyOf = (name, phone) => `${normKey(name)}|${phoneKey(phone)}`;
+
+// 업로드 행 -> 노션 업체 속성 입력. 스키마에 있는 속성은 그 칸에, 없는 정보는 영업전략/메모 칸에 합친다.
+function importInput(schema, row, code) {
+  const input = {};
+  const memo = [];
+  const title = schema.find((f) => f.type === 'title');
+  if (title) input[title.name] = row['업체명'];
+  const find = (re, type) => schema.find((f) => f.editable && re.test(f.name) && (!type || f.type === type));
+  const put = (field, value, label) => {
+    const v = String(value || '').trim();
+    if (!v) return;
+    if (field) input[field.name] = v;
+    else if (label) memo.push(`${label}: ${v}`);
+  };
+  put(find(/^지역|소재지|주소/), row['지역'], '지역');
+  put(find(/^업종|업태/), row['업종'], '업종');
+  const home = String(row['홈페이지'] || '').trim();
+  if (home && home !== '없음') put(find(/홈페이지|웹사이트|url/i), home.startsWith('http') ? home : `https://${home}`, '홈페이지');
+  else if (home) memo.push('홈페이지: 없음');
+  put(schema.find((f) => f.type === 'phone_number') || find(/전화|연락처|휴대/), row['전화'], '전화');
+  put(schema.find((f) => f.type === 'email') || find(/이메일|메일/), row['이메일'], '이메일');
+  if (row['담당자']) memo.push(`담당자: ${row['담당자']}`);
+  if (row['제안 서비스']) memo.push(`제안 서비스: ${row['제안 서비스']}`);
+  if (row['홈페이지 상태']) memo.push(`홈페이지 상태: ${row['홈페이지 상태']}`);
+  if (row['근거']) memo.push(`근거: ${row['근거']}`);
+  if (row['출처']) memo.push(`출처: ${row['출처']}`);
+  if (row['확인일']) memo.push(`확인일: ${row['확인일']}`);
+  const stage = find(/^단계/);
+  if (stage && (!stage.options.length || stage.options.includes('발굴'))) input[stage.name] = '발굴';
+  const owner = find(/^담당 직원/);
+  if (owner && (!owner.options.length || owner.options.includes('미배정'))) input[owner.name] = '미배정';
+  if (code) input['업체코드'] = code;
+  const memoField = schema.find((f) => f.editable && f.type === 'rich_text' && /영업전략|메모|비고|전략/.test(f.name))
+    || schema.find((f) => f.editable && f.type === 'rich_text');
+  if (memoField && memo.length) input[memoField.name] = memo.join('\n');
+  return input;
+}
+
 export function register(router) {
   const P = '/api/gw/crm';
 
@@ -314,6 +358,48 @@ export function register(router) {
       ctx.params.companyId, target.id, nowIso(), c.user.id);
     c.assignments[ctx.params.companyId] = target.id;
     return { ok: true, companyId: ctx.params.companyId, assignee: assigneeOf(c, ctx.params.companyId) };
+  });
+
+
+  // CSV·엑셀 일괄 등록: 수퍼어드민(sk)만. 중복(업체명+전화)은 건너뛰고 행별 결과를 돌려준다.
+  router.add('POST', `${P}/targets/import`, async (ctx) => {
+    const c = await crmContext(ctx);
+    requireCrm(c, 'super');
+    const body = await ctx.body();
+    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 200) : [];
+    if (!rows.length) fail(400, '등록할 행이 없습니다.', 'import_empty');
+    const [schema, existing] = await Promise.all([
+      schemaOf(ctx.env, SOURCES.targets),
+      queryAll(ctx.env, SOURCES.targets),
+    ]);
+    const titleName = schema.find((f) => f.type === 'title')?.name;
+    const phoneField = schema.find((f) => f.type === 'phone_number') || schema.find((f) => /전화|연락처|휴대/.test(f.name));
+    const seen = new Set(existing.map((r) => dupKeyOf(r.props[titleName], phoneField ? r.props[phoneField.name] : '')));
+    const codeField = schema.find((f) => f.name === '업체코드' && f.editable);
+    let maxCode = existing.reduce((m, r) => {
+      const n = parseInt(String(r.props['업체코드'] || '').replace(/[^0-9]/g, ''), 10);
+      return Number.isFinite(n) ? Math.max(m, n) : m;
+    }, 0);
+    let created = 0; let skipped = 0; const failed = [];
+    for (const raw of rows) {
+      const row = {};
+      for (const col of IMPORT_COLS) row[col] = String(raw?.[col] ?? '').trim();
+      if (!row['업체명']) { failed.push({ name: '(업체명 없음)', reason: '업체명이 비어 있습니다.' }); continue; }
+      const key = dupKeyOf(row['업체명'], row['전화']);
+      if (seen.has(key)) { skipped += 1; continue; }
+      try {
+        const code = codeField ? `A-${String(++maxCode).padStart(4, '0')}` : '';
+        await notion(ctx.env, '/pages', {
+          method: 'POST',
+          body: { parent: { data_source_id: SOURCES.targets }, properties: toProps(schema, importInput(schema, row, code)) },
+        });
+        seen.add(key);
+        created += 1;
+      } catch (problem) {
+        failed.push({ name: row['업체명'], reason: problem?.message || '등록하지 못했습니다.' });
+      }
+    }
+    return { created, skipped, failed };
   });
 
   for (const [key, sourceId] of Object.entries(SOURCES)) {
