@@ -11,6 +11,34 @@ import { getRouteTrail, GROUPWARE_NAVIGATION } from '../config/navigation.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLetterUnread, usePollWebmail, useTalkUnread, useWebmailUnread } from '../context/ChatLauncherContext.jsx';
 import { getOnlineProfiles } from '../services/presenceService.js';
+import { logPageView } from '../services/activityService.js';
+
+function labelForRoute(pathname, search) {
+  const sp = new URLSearchParams(search || '');
+  if (pathname === '/' || pathname === '/dashboard') return '대시보드';
+  if (pathname.startsWith('/crm')) {
+    const view = sp.get('view');
+    const company = sp.get('company');
+    if (company) return '영업관리 · 업체 상세';
+    const map = { dashboard: '영업관리 · 현황', prospects: '영업관리 · 조사대상', targets: '영업관리 · 업체관리', records: '영업관리 · 진행 기록', contracts: '영업관리 · 계약 관리', perm: '영업관리 · 권한' };
+    return map[view] || '영업관리';
+  }
+  if (pathname.startsWith('/admin')) {
+    const sec = sp.get('section');
+    const map = { activity: '관리자 · 활동 로그', membership: '관리자 · 회원 승인', employee: '관리자 · 직원 프로필', organization: '관리자 · 조직 기준', widgets: '관리자 · 대시보드 위젯', usage: '관리자 · 사용량', webmail: '관리자 · 메일 계정', partners: '관리자 · 파트너 관리' };
+    return map[sec] || (pathname.includes('/boards') ? '관리자 · 게시판 구성' : '관리자');
+  }
+  if (pathname.startsWith('/boards')) return '게시판';
+  if (pathname.startsWith('/posts/new')) return '게시글 작성';
+  if (pathname.startsWith('/posts/')) return '게시글 상세';
+  if (pathname.startsWith('/webmail')) return '웹메일';
+  if (pathname.startsWith('/talk')) return '그룹톡';
+  if (pathname.startsWith('/letters')) return '사내레터';
+  if (pathname.startsWith('/organization')) return '조직도';
+  if (pathname.startsWith('/profile')) return '내 프로필';
+  if (pathname.startsWith('/search')) return '통합 검색';
+  return `페이지 이동 (${pathname})`;
+}
 
 // 왼쪽 사이드바는 없앴다. 메뉴를 세로로 길게 늘어놓는 대신 대시보드의 박스가
 // 이동 경로가 된다. 어디로 갈 수 있는지는 시스템 관리자가 대시보드 구성으로 정한다.
@@ -30,6 +58,13 @@ export default function AppShell() {
   const webmailUnread = useWebmailUnread();
   const talkUnread = useTalkUnread();
   const letterUnread = useLetterUnread();
+
+  // 페이지·메뉴 이동 시 활동 로그 기록(로그인 사용자만, 30초 동일 경로 중복 방지)
+  useEffect(() => {
+    if (!auth.user?.id) return;
+    const fullPath = `${location.pathname}${location.search || ''}`;
+    logPageView(fullPath, labelForRoute(location.pathname, location.search));
+  }, [auth.user?.id, location.pathname, location.search]);
 
 
 

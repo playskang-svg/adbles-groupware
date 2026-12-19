@@ -15,9 +15,10 @@ import { register as registerPartnerAdmin } from './routes/partnerAdmin.js';
 import { register as registerRealtime } from './routes/realtime.js';
 import { register as registerLetters } from './routes/letters.js';
 import { register as registerCrm } from './routes/crm.js';
+import { register as registerActivity, recordApiActivity } from './routes/activity.js';
 
 const router = createRouter();
-[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm]
+[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm, registerActivity]
   .forEach((register) => register(router));
 
 // rpc 호환 엔드포인트: 프론트의 supabase.rpc(name, params) 가 그대로 여기로 온다.
@@ -49,7 +50,13 @@ export async function handleApi(request, env, execCtx) {
 
   try {
     const res = await found.handler(ctx);
-    return res instanceof Response ? res : json({ data: res ?? null });
+    const finalRes = res instanceof Response ? res : json({ data: res ?? null });
+    if (finalRes.status >= 200 && finalRes.status < 300) {
+      const logPromise = recordApiActivity(ctx, parsedBody);
+      if (execCtx?.waitUntil) execCtx.waitUntil(logPromise);
+      else logPromise.catch(() => {});
+    }
+    return finalRes;
   } catch (e) {
     if (e instanceof HttpError) return json({ error: { message: e.message, code: e.code } }, e.status);
     console.error('api error', e?.stack || e);

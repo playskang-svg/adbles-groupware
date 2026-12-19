@@ -7,6 +7,7 @@ import DashboardWidgetPanel from '../../components/admin/DashboardWidgetPanel.js
 import SystemUsagePanel from '../../components/admin/SystemUsagePanel.jsx';
 import EmployeeProfilePanel from '../../components/admin/EmployeeProfilePanel.jsx';
 import WebmailAccountAdminPanel from '../../components/admin/WebmailAccountAdminPanel.jsx';
+import ActivityLogPanel from '../../components/admin/ActivityLogPanel.jsx';
 
 const PartnerAdminPanel = lazy(() => import('../../components/admin/PartnerAdminPanel.jsx'));
 import { EMPTY_DIRECTORY, getAdminOverview } from '../../services/adminOverviewService.js';
@@ -64,6 +65,7 @@ export default function AdminPage() {
       {section === 'widgets' && <DashboardWidgetPanel directory={directory} />}
       {section === 'usage' && <SystemUsagePanel usage={overview.usage} loading={loading} onReload={load} />}
       {section === 'webmail' && <WebmailAccountAdminPanel />}
+      {section === 'activity' && <ActivityLogPanel />}
       {section === 'partners' && <Suspense fallback={<p className="gw-pt-sub">불러오는 중…</p>}><PartnerAdminPanel /></Suspense>}
     </article>
   );
