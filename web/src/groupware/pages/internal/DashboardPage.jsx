@@ -49,9 +49,10 @@ function DashboardQuickBar() {
 }
 
 
-// 공지사항 위에 붙는 영업관리 요약 + 기본 메뉴. 카드와 메뉴를 누르면
-// 해당 상세 화면으로 바로 넘어간다. 조사대상은 그룹웨어 DB라 노션 토큰이
-// 없어도 수치가 나오고, 업체관리(노션) 수치는 연동 전이면 비워 두고 안내한다.
+// 공지사항 위에 붙는 영업관리 요약. 핵심지표와 차트만 보여주고,
+// 메뉴 카드 그리드는 위아래 메뉴와 중복이라 두지 않는다. 이동은 아래
+// 간결한 버튼으로만 한다. 조사대상은 그룹웨어 DB라 노션 토큰이 없어도
+// 수치가 나오고, 업체관리(노션) 수치는 연동 전이면 비워 두고 안내한다.
 const SALES_STAGES = ['발굴', '첫 연락', '상담·미팅', '제안·견적', '협상', '계약 완료', '보류', '실패'];
 const SALES_HOME_CSS = `
 .gw-sales-home{margin:14px 0;padding:18px 20px 16px}
@@ -59,7 +60,7 @@ const SALES_HOME_CSS = `
 .gw-sales-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 .gw-sales-card{display:grid;gap:2px;border:1px solid var(--gw-border);border-radius:14px;padding:13px 15px;background:#fcfdfd;color:var(--gw-text);text-decoration:none;transition:border-color .15s,background .15s,transform .15s}
 .gw-sales-card:hover{border-color:#2e4753;background:#f6f9fa;transform:translateY(-1px)}
-.gw-sales-card:focus-visible,.gw-sales-chip:focus-visible,.gw-sales-menu a:focus-visible,.gw-sales-due a:focus-visible{outline:3px solid rgba(46,71,83,.35);outline-offset:2px}
+.gw-sales-card:focus-visible,.gw-sales-chip:focus-visible,.gw-sales-nav a:focus-visible,.gw-sales-bar:focus-visible,.gw-sales-due a:focus-visible{outline:3px solid rgba(46,71,83,.35);outline-offset:2px}
 .gw-sales-card span{color:#5b6d74;font-size:12.5px;font-weight:700}
 .gw-sales-card strong{font-size:23px;font-weight:850;line-height:1.2;color:var(--gw-navy-950)}
 .gw-sales-card small{color:#6b7c83;font-size:12px}
@@ -76,20 +77,32 @@ const SALES_HOME_CSS = `
 .gw-sales-due time{flex:none;color:#b45309;font-weight:750;font-variant-numeric:tabular-nums}
 .gw-sales-due small{color:#6b7c83}
 .gw-sales-note{margin:10px 0 0;color:#6b7c83;font-size:12.5px;line-height:1.55}
-.gw-sales-menu{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:14px;border-top:1px dashed #e3ecec;padding-top:14px}
-.gw-sales-menu a{position:relative;display:grid;place-items:center;gap:3px;min-height:58px;border:1px solid var(--gw-border);border-radius:12px;padding:9px 6px;background:#fff;color:var(--gw-text);font-size:13.5px;font-weight:750;text-align:center;text-decoration:none}
-.gw-sales-menu a:hover{border-color:#2e4753;background:#f6f9fa}
-.gw-sales-menu small{color:#6b7c83;font-size:11.5px;font-weight:600}
-.gw-sales-menu b{position:absolute;top:6px;right:6px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#e5484d;color:#fff;font-size:11px;line-height:20px}
-@media (max-width:760px){.gw-sales-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gw-sales-menu{grid-template-columns:repeat(3,minmax(0,1fr))}.gw-sales-home{padding:16px 14px 14px}}
+.gw-sales-nav{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;border-top:1px dashed #e3ecec;padding-top:14px}
+.gw-sales-nav a{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--gw-border);border-radius:999px;padding:7px 14px;background:#fff;color:var(--gw-text);font-size:13px;font-weight:750;text-decoration:none}
+.gw-sales-nav a:hover{border-color:#2e4753;background:#f6f9fa}
+.gw-sales-nav a.is-primary{background:#2e4753;border-color:#2e4753;color:#fff}
+.gw-sales-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:12px}
+.gw-sales-chart{border:1px solid var(--gw-border);border-radius:14px;padding:13px 15px;background:#fcfdfd}
+.gw-sales-chart h3{margin:0 0 10px;font-size:13px;font-weight:800;color:var(--gw-navy-950)}
+.gw-sales-bar{display:grid;grid-template-columns:74px 1fr 64px;align-items:center;gap:8px;padding:3px 0;font-size:12.5px;color:var(--gw-text);text-decoration:none}
+a.gw-sales-bar:hover span:first-child{text-decoration:underline}
+.gw-sales-bar .track{height:10px;border-radius:999px;background:#eef2f7;overflow:hidden}
+.gw-sales-bar .fill{display:block;height:100%;border-radius:999px;background:#2563eb}
+.gw-sales-bar b{text-align:right;font-variant-numeric:tabular-nums;color:#334155}
+.gw-sales-chart-empty{color:#6b7c83;font-size:12.5px;padding:8px 0}
+.gw-sales-months{display:flex;align-items:flex-end;gap:8px;height:92px;padding-top:4px}
+.gw-sales-month{flex:1;display:grid;justify-items:center;align-content:end;gap:4px;font-size:11.5px;color:#6b7c83}
+.gw-sales-month .mb{width:70%;max-width:34px;border-radius:6px 6px 0 0;background:#0f766e}
+.gw-sales-month .mv{font-weight:750;color:#334155}
+@media (max-width:760px){.gw-sales-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gw-sales-charts{grid-template-columns:1fr}.gw-sales-home{padding:16px 14px 14px}}
 `;
 
-function SalesHomePanel({ boards }) {
-  const mail = useWebmailUnread();
-  const talk = useTalkUnreadShared();
-  const letters = useLetterUnread();
+function SalesHomePanel() {
   const [prospects, setProspects] = useState(null);
   const [targets, setTargets] = useState(null);
+  const [targetSchema, setTargetSchema] = useState([]);
+  const [contracts, setContracts] = useState(null);
+  const [contractSchema, setContractSchema] = useState([]);
   const [targetsFailed, setTargetsFailed] = useState(false);
 
   useEffect(() => {
@@ -98,8 +111,11 @@ function SalesHomePanel({ boards }) {
       .then((d) => { if (alive) setProspects(d.rows || []); })
       .catch(() => { if (alive) setProspects([]); });
     crmService.list('targets')
-      .then((d) => { if (alive) setTargets(d.rows || []); })
+      .then((d) => { if (alive) { setTargets(d.rows || []); setTargetSchema(d.schema || []); } })
       .catch(() => { if (alive) { setTargets([]); setTargetsFailed(true); } });
+    crmService.list('contracts')
+      .then((d) => { if (alive) { setContracts(d.rows || []); setContractSchema(d.schema || []); } })
+      .catch(() => { if (alive) setContracts([]); });
     return () => { alive = false; };
   }, []);
 
@@ -126,21 +142,55 @@ function SalesHomePanel({ boards }) {
     .slice(0, 3);
   const stageCount = (stage) => rows.filter((r) => r.props?.['단계'] === stage).length;
   const companyName = (r) => r.props?.['업체명'] || Object.values(r.props || {}).find(Boolean) || '업체';
-  const archive = (boards || []).find((b) => String(b.name || '').includes('자료실'));
-  const countText = (value, unit) => (value === null ? '…' : `${value}${unit}`);
-  const badge = (n) => n > 0 && <b>{n > 99 ? '99+' : n}</b>;
-  const menus = [
-    ['조사대상', '/crm?view=prospects', prospects === null ? '' : `조사중 ${prospectOpen}곳`, 0],
-    ['업체관리', '/crm?view=targets', targetsFailed ? '노션 연동 후 표시' : countText(targets === null ? null : rows.length, '곳'), 0],
-    ['진행 기록', '/crm?view=records', '영업 진행 내역', 0],
-    ['계약 관리', '/crm?view=contracts', '계약 현황', 0],
-    ['메일', '/webmail', mail > 0 ? `안 읽은 메일 ${mail}통` : '개인 · 공용', mail],
-    ['그룹톡', '/talk', talk > 0 ? `안 읽은 메시지 ${talk}개` : '사내 메신저', talk],
-    ['사내레터', '/letters', letters > 0 ? `안 읽은 레터 ${letters}개` : '쪽지함', letters],
-    ['자료실', archive ? `/boards/${archive.slug}` : '/boards', '파일 · 자료', 0],
-    ['게시판', '/boards', '공지 · 글 목록', 0],
-    ['조직도', '/organization', '직원 · 부서', 0],
+  const num = (v) => { const n = Number(String(v ?? '').replace(/[^0-9.-]/g, '')); return Number.isFinite(n) ? n : 0; };
+  const amountFieldOf = (schema) => (schema.find((f) => f.type === 'number' && /금액|매출|단가/.test(f.name))
+    || schema.find((f) => f.type === 'number'))?.name;
+  const won = (v) => `${Math.round(v).toLocaleString('ko-KR')}원`;
+  const shortWon = (v) => (v >= 100000000 ? `${(v / 100000000).toFixed(1)}억`
+    : v >= 10000 ? `${Math.round(v / 10000).toLocaleString('ko-KR')}만` : won(v));
+  const targetAmount = amountFieldOf(targetSchema);
+  const stageRows = SALES_STAGES.map((stage) => ({
+    stage,
+    count: stageCount(stage),
+    amount: targetAmount ? rows.filter((r) => r.props?.['단계'] === stage)
+      .reduce((sum, r) => sum + num(r.props[targetAmount]), 0) : 0,
+  }));
+  const maxStageCount = Math.max(1, ...stageRows.map((r) => r.count));
+  const maxStageAmount = Math.max(1, ...stageRows.map((r) => r.amount));
+  const expectedSum = stageRows.reduce((sum, r) => sum + r.amount, 0);
+  const dueBuckets = [
+    ['연락 지연', overdue, '#dc2626', '/crm?view=targets&due=overdue'],
+    ['오늘', dueToday, '#d97706', '/crm?view=targets&due=today'],
+    ['이번 주', Math.max(0, dueWeek - dueToday), '#2563eb', '/crm?view=targets&due=week'],
+    ['예정 없음', rows.filter((r) => !dueOf(r)).length, '#94a3b8', '/crm?view=targets'],
   ];
+  const maxDue = Math.max(1, ...dueBuckets.map((b) => b[1]));
+  const contractRows = contracts || [];
+  const contractAmount = amountFieldOf(contractSchema);
+  const contractDateOf = (r) => {
+    const f = contractSchema.find((x) => x.type === 'date' && /계약|날짜|일자/.test(x.name))
+      || contractSchema.find((x) => x.type === 'date');
+    return String((f && r.props?.[f.name]) || r.createdAt || '').slice(0, 7);
+  };
+  const monthRows = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(`${today}T00:00:00`);
+    d.setMonth(d.getMonth() - (5 - i));
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const inMonth = contractRows.filter((r) => contractDateOf(r) === key);
+    return { key, label: `${d.getMonth() + 1}월`, count: inMonth.length,
+      amount: contractAmount ? inMonth.reduce((sum, r) => sum + num(r.props[contractAmount]), 0) : 0 };
+  });
+  const maxMonthCount = Math.max(1, ...monthRows.map((r) => r.count));
+  const bar = (label, value, max, color, text, to) => {
+    const inner = (<>
+      <span>{label}</span>
+      <span className="track"><span className="fill" style={{ width: `${Math.round((value / max) * 100)}%`, background: color }} /></span>
+      <b>{text}</b>
+    </>);
+    return to
+      ? <Link key={label} className="gw-sales-bar" to={to}>{inner}</Link>
+      : <div key={label} className="gw-sales-bar">{inner}</div>;
+  };
 
   return (
     <section className="gw-panel gw-sales-home" aria-labelledby="dashboard-sales-title">
@@ -181,6 +231,40 @@ function SalesHomePanel({ boards }) {
         </div>
       )}
       {!targetsFailed && targets !== null && (
+        <div className="gw-sales-charts">
+          <section className="gw-sales-chart" aria-label="단계별 업체 수">
+            <h3>단계별 업체 수</h3>
+            {rows.length ? stageRows.map((r) => bar(r.stage, r.count, maxStageCount, '#2563eb', `${r.count}곳`,
+              `/crm?view=targets&stage=${encodeURIComponent(r.stage)}`))
+              : <div className="gw-sales-chart-empty">업체가 없습니다.</div>}
+          </section>
+          <section className="gw-sales-chart" aria-label="단계별 예상 금액">
+            <h3>단계별 예상 금액{expectedSum > 0 ? ` · 합계 ${shortWon(expectedSum)}` : ''}</h3>
+            {expectedSum > 0 ? stageRows.map((r) => bar(r.stage, r.amount, maxStageAmount, '#0f766e', shortWon(r.amount)))
+              : <div className="gw-sales-chart-empty">예상 금액이 없습니다.</div>}
+          </section>
+          <section className="gw-sales-chart" aria-label="연락 일정">
+            <h3>연락 일정</h3>
+            {rows.length ? dueBuckets.map(([label, count, color, to]) => bar(label, count, maxDue, color, `${count}곳`, to))
+              : <div className="gw-sales-chart-empty">업체가 없습니다.</div>}
+          </section>
+          <section className="gw-sales-chart" aria-label="월별 계약">
+            <h3>월별 계약 (최근 6개월)</h3>
+            {contractRows.length ? (
+              <div className="gw-sales-months">
+                {monthRows.map((r) => (
+                  <div key={r.key} className="gw-sales-month" title={`${r.key} ${r.count}건 · ${won(r.amount)}`}>
+                    <span className="mv">{r.count}건</span>
+                    <span className="mb" style={{ height: `${Math.max(3, Math.round((r.count / maxMonthCount) * 52))}px` }} />
+                    <span>{r.label}</span>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="gw-sales-chart-empty">계약이 없습니다.</div>}
+          </section>
+        </div>
+      )}
+      {!targetsFailed && targets !== null && (
         <div className="gw-sales-due">
           <h3>다음 연락 예정</h3>
           {upcoming.length > 0 ? (
@@ -199,12 +283,14 @@ function SalesHomePanel({ boards }) {
         </div>
       )}
       {targetsFailed && (
-        <p className="gw-sales-note">업체관리 수치는 노션 연동 토큰이 등록된 뒤 표시됩니다. 조사대상 수치와 아래 메뉴 이동은 지금 바로 쓸 수 있습니다.</p>
+        <p className="gw-sales-note">업체관리 수치는 노션 연동 토큰이 등록된 뒤 표시됩니다. 조사대상 수치는 지금 바로 쓸 수 있습니다.</p>
       )}
-      <nav className="gw-sales-menu" aria-label="기본 메뉴">
-        {menus.map(([label, to, sub, n]) => (
-          <Link key={label} to={to}>{label}{sub && <small>{sub}</small>}{badge(n)}</Link>
-        ))}
+      <nav className="gw-sales-nav" aria-label="영업관리 이동">
+        <Link className="is-primary" to="/crm">영업관리 전체 보기 →</Link>
+        <Link to="/crm?view=prospects">조사대상</Link>
+        <Link to="/crm?view=targets">업체관리</Link>
+        <Link to="/crm?view=records">진행 기록</Link>
+        <Link to="/crm?view=contracts">계약 관리</Link>
       </nav>
     </section>
   );
@@ -513,7 +599,7 @@ export default function DashboardPage() {
       <ProfileCard />
       <BusinessCardPanel />
 
-      <SalesHomePanel boards={boards} />
+      <SalesHomePanel />
 
       <div className="gw-panel gw-panel--feeds">
         <PostLines title="공지사항" posts={notices} to={`/boards/${NOTICE_SLUG}`} emptyText="등록된 공지가 없습니다." />

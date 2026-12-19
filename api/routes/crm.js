@@ -178,15 +178,17 @@ function toProps(schema, input, { partial = false } = {}) {
 }
 
 // ---- 아이디별 권한·담당자 할당 ----
-// 역할: super(수퍼어드민, 아이디 sk 고정) > admin(관리자) > member(임직원) > viewer(조회만).
-// sk 외 기본값은 member(임직원). 할당은 노션 스키마를 바꾸지 않고 D1 매핑으로 둔다.
-const SUPER_LOGIN = 'sk';
+// 역할: super(수퍼어드민, 아이디 sk·hk 고정) > admin(관리자) > member(임직원) > viewer(조회만).
+// 대표님 지시로 최학규(hk)도 영업관리 전체 권한을 sk와 동일하게 가진다.
+// 그 외 기본값은 member(임직원). 할당은 노션 스키마를 바꾸지 않고 D1 매핑으로 둔다.
+const SUPER_LOGINS = ['sk', 'hk'];
+const isSuperLogin = (loginId) => SUPER_LOGINS.includes(loginId);
 const CRM_ROLES = ['admin', 'member', 'viewer'];
 const ROLE_RANK = { super: 0, admin: 1, member: 2, viewer: 3 };
 const loginOf = (email) => String(email || '').split('@')[0].trim().toLowerCase();
-// hk 는 화면에 'hk (임직원)'으로 표시한다.
+// hk(최학규)는 화면에 이름으로 표시한다.
 const memberLabel = (loginId, name) => {
-  if (loginId === 'hk') return 'hk (임직원)';
+  if (loginId === 'hk') return 'hk (최학규)';
   return name && name !== loginId ? `${loginId} (${name})` : loginId;
 };
 
@@ -217,7 +219,7 @@ async function membersOf(env) {
     const name = r.full_name || r.name || '';
     return {
       id: r.id, loginId, name, label: memberLabel(loginId, name),
-      role: loginId === SUPER_LOGIN ? 'super' : (CRM_ROLES.includes(stored[r.id]) ? stored[r.id] : 'member'),
+      role: isSuperLogin(loginId) ? 'super' : (CRM_ROLES.includes(stored[r.id]) ? stored[r.id] : 'member'),
     };
   });
 }
@@ -228,7 +230,7 @@ async function crmContext(ctx) {
   const members = await membersOf(ctx.env);
   const me = members.find((m) => m.id === user.id)
     || { id: user.id, loginId: loginOf(user.email), name: '', label: memberLabel(loginOf(user.email), ''),
-         role: loginOf(user.email) === SUPER_LOGIN ? 'super' : 'member' };
+         role: isSuperLogin(loginOf(user.email)) ? 'super' : 'member' };
   const assignRows = await all(ctx.env, 'SELECT company_id, assignee_user_id FROM crm_assignments');
   const assignments = Object.fromEntries(assignRows.map((r) => [r.company_id, r.assignee_user_id]));
   return { user, me, members, assignments, role: me.role };
@@ -349,7 +351,7 @@ export function register(router) {
     };
   });
 
-  // 권한 설정: 수퍼어드민(sk)만. sk 본인은 고정이라 바꿀 수 없다.
+  // 권한 설정: 수퍼어드민(sk·hk)만. sk·hk 본인은 고정이라 바꿀 수 없다.
   router.add('GET', `${P}/permissions`, async (ctx) => {
     const c = await crmContext(ctx);
     requireCrm(c, 'super');
@@ -362,7 +364,7 @@ export function register(router) {
     if (!CRM_ROLES.includes(body.role)) fail(400, '역할 값이 올바르지 않습니다.', 'invalid_role');
     const target = c.members.find((m) => m.id === ctx.params.userId);
     if (!target) fail(404, '회원을 찾을 수 없습니다.', 'member_not_found');
-    if (target.loginId === SUPER_LOGIN) fail(400, 'sk는 수퍼어드민으로 고정입니다.', 'super_fixed');
+    if (isSuperLogin(target.loginId)) fail(400, `${target.loginId}는 수퍼어드민으로 고정입니다.`, 'super_fixed');
     await run(ctx.env,
       `INSERT INTO crm_roles (user_id, role, updated_at, updated_by) VALUES (?,?,?,?)
        ON CONFLICT(user_id) DO UPDATE SET role=excluded.role, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
@@ -370,7 +372,7 @@ export function register(router) {
     return { ok: true, id: target.id, role: body.role };
   });
 
-  // 담당자 할당: 수퍼어드민(sk)만. assigneeUserId 가 비면 해제.
+  // 담당자 할당: 수퍼어드민(sk·hk)만. assigneeUserId 가 비면 해제.
   router.add('PUT', `${P}/assignments/:companyId`, async (ctx) => {
     const c = await crmContext(ctx);
     requireCrm(c, 'super');
@@ -656,7 +658,7 @@ export function register(router) {
       return key === 'targets' ? withAssignee(c, row) : row;
     });
 
-    // 업체 삭제는 수퍼어드민(sk)만, 진행 기록·계약 삭제는 관리자 이상.
+    // 업체 삭제는 수퍼어드민(sk·hk)만, 진행 기록·계약 삭제는 관리자 이상.
     // 노션 휴지통으로 보내는 것이라 노션에서 되돌릴 수 있다.
     router.add('DELETE', `${P}/${key}/:id`, async (ctx) => {
       const c = await crmContext(ctx);
