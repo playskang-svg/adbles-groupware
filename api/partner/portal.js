@@ -141,6 +141,11 @@ async function landing(env, base, partner) {
 </ul></div></div></section>
 <section class="blk" style="padding-top:0"><div class="wrap"><h2>소개할 수 있는 상품</h2><p class="lead">웹사이트·AI 진단은 온라인 결제까지 자동으로 기록되고, 맞춤형 상품(ERP·그룹웨어, AI 시범·본 구축)은 상담 신청이 내 실적으로 접수된 뒤 계약되면 기록돼요.</p>
 <div class="card"><div class="tbl"><table><thead><tr><th>상품</th><th>유형</th><th>설명</th></tr></thead><tbody>${LINK_PRODUCTS.filter((p) => p.key !== 'home').map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(TYPE_LABEL[p.type] || '')}</td><td class="muted">${esc(p.desc)}</td></tr>`).join('')}</tbody></table></div></div></div></section>
+<section class="blk" style="padding-top:0"><div class="wrap"><h2>그룹원으로 활동하기</h2><p class="lead">파트너가 정식으로 그룹원에 가입하면 애드블스 그룹웨어에서 직접 활동할 수 있어요.</p><div class="card"><ul style="margin:0;padding-left:18px">
+<li>그룹웨어에서는 영업관리(업체관리, 진행 기록, 계약 관리), 자료실의 영업 전략 자료, 게시판과 그룹톡을 함께 사용합니다. 담당 업체가 할당되면 그 업체의 진행 상황을 직접 기록하고 관리할 수 있어요.</li>
+<li>가입과 활동 방식, 권한 범위는 상담을 통해 정합니다. 상담은 <b>강석기 대표와 직접</b> 진행해 주세요.</li>
+<li>관심 있으시면 편한 시간을 알려 주세요. 상담 후 가입 절차를 안내드립니다.</li>
+</ul><div class="row" style="margin-top:14px"><a class="btn orange" href="mailto:contact@adbles.com?subject=%5B%EC%95%A0%EB%93%9C%EB%B8%94%EC%8A%A4%20%ED%8C%8C%ED%8A%B8%EB%84%88%5D%20%EA%B7%B8%EB%A3%B9%EC%9B%90%20%EA%B0%80%EC%9E%85%20%EC%83%81%EB%8B%B4">그룹원 가입 상담 문의</a><a class="btn line" href="https://gw.adbles.com/groupware/login">그룹웨어 바로가기</a></div></div></div></section>
 <section class="blk" style="padding-top:0"><div class="wrap"><h2>꼭 알아 두세요</h2><div class="card"><ul style="margin:0;padding-left:18px">
 <li>소개 글에는 "애드블스 파트너 활동으로 수수료를 받을 수 있음"처럼 <b>광고·제휴 사실을 표시</b>해야 해요(공정거래위원회 추천·보증 심사지침).</li>
 <li>본인이나 가족 명의 결제, 거짓·과장 광고, 스팸 홍보로 생긴 주문은 수익에서 빠져요.</li>
