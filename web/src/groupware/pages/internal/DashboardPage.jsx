@@ -97,6 +97,9 @@ a.gw-sales-bar:hover span:first-child{text-decoration:underline}
 @media (max-width:760px){.gw-sales-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.gw-sales-charts{grid-template-columns:1fr}.gw-sales-home{padding:16px 14px 14px}}
 `;
 
+// 핵심지표 숫자 표기. 아직 불러오는 중(null)이면 …로 둔다.
+const countText = (value, unit) => (value === null || value === undefined ? '…' : `${value}${unit}`);
+
 function SalesHomePanel() {
   const [prospects, setProspects] = useState(null);
   const [targets, setTargets] = useState(null);
