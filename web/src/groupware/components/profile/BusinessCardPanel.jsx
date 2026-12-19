@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useAuth } from '../../context/AuthContext.jsx';
-import { cardForProfile, cardHeadline, cardImage, cardShareText, cardUrl, cardVcfUrl, shareTargets } from '../../config/businessCards.js';
+import { cardForProfile, cardHeadline, cardImage, cardShareText, cardUrl, shareTargets } from '../../config/businessCards.js';
 
 // 명함관리: 내 명함 그림(앞·뒤) + 디지털 명함 공유 + 메일 서명 안내.
 // 대시보드와 내 프로필에 같은 패널을 둔다. 명함이 없는 계정은 아무것도 그리지 않는다.
@@ -54,7 +54,6 @@ export default function BusinessCardPanel({ compact = false }) {
         <div className="gw-bizcard-side">
           <div className="gw-bizcard-main-actions">
             <a className="gw-primary-button" href={url} target="_blank" rel="noopener noreferrer">디지털 명함 열기</a>
-            <a className="gw-secondary-button" href={cardVcfUrl(card)} download>연락처 파일</a>
             <a className="gw-secondary-button" href={cardImage(card, side)} download={`${card.name}_명함_${side === 'front' ? '앞면' : '뒷면'}.png`}>이미지 저장</a>
           </div>
 

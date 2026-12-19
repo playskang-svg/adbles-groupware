@@ -1,7 +1,7 @@
 // 명함관리 + 디지털 명함(2026-12-18).
 // - 그림: web/static/cards/<slug>-front.png · -back.png(1200px, 재단선 90×50 기준), -sign.png(메일 서명용 720px)
 //   인쇄 원본은 성원애드피아에 넘긴 CMYK PDF 와 같은 디자인이다. 명함을 다시 찍으면 그림도 같이 바꾼다.
-// - 공개 페이지: Worker(api/cards.js) 가 /card/<slug> (HTML), /card/<slug>.vcf (연락처), /card/<slug>.json 으로 내보낸다.
+// - 공개 페이지: Worker(api/cards.js) 가 /card/<slug> (HTML), /card/<slug>.json 으로 내보낸다.
 // - 대시보드·내 프로필(BusinessCardPanel)과 메일 서명(WebmailPage)이 같은 값을 쓴다. 화면과 Worker 가 이 파일 하나를 같이 읽는다.
 // - 사람 찾기: 회사 이메일 @ 앞부분(sk, hk) = slug.
 
@@ -36,7 +36,6 @@ export function cardForProfile(profile) {
 
 export const cardUrl = (card, origin = CARD_ORIGIN) => `${origin}/card/${card.slug}`;
 export const cardImage = (card, side = 'front', origin = '') => `${origin}/cards/${card.slug}-${side}.png`;
-export const cardVcfUrl = (card, origin = '') => `${origin}/card/${card.slug}.vcf`;
 export const cardHeadline = (card) => `${card.department} ${card.role} | ${card.title}`;
 export const cardShareText = (card) => `${card.company} ${card.name} ${card.title} 디지털 명함`;
 
@@ -47,7 +46,7 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export function cardSignatureHtml(card, origin = CARD_ORIGIN) {
   const url = cardUrl(card, origin);
   return `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(cardImage(card, 'sign', origin))}" alt="${esc(`${card.company} ${card.name} 명함`)}" width="360" height="200"></a></p>`
-    + `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">디지털 명함 보기 · 연락처 저장</a></p>`;
+    + `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">디지털 명함 보기</a></p>`;
 }
 
 // 공유 주소는 문자만 남긴다. 카카오톡은 별도 앱 키가 없어 기기 공유창(navigator.share)으로 보내고, URL은 링크 복사로 처리한다.
@@ -59,24 +58,3 @@ export function shareTargets(url, text) {
   ];
 }
 
-// 연락처 파일(vCard 3.0). 휴대폰에서 열면 바로 연락처 저장 화면이 뜬다.
-export function cardVcard(card, origin = CARD_ORIGIN) {
-  const v = (s) => String(s).replace(/\\/g, '\\\\').replace(/,/g, '\\,').replace(/;/g, '\\;').replace(/\n/g, '\\n');
-  const family = card.name.slice(0, 1);
-  const given = card.name.slice(1);
-  return [
-    'BEGIN:VCARD',
-    'VERSION:3.0',
-    `N;CHARSET=UTF-8:${v(family)};${v(given)};;;`,
-    `FN;CHARSET=UTF-8:${v(card.name)}`,
-    `ORG;CHARSET=UTF-8:${v(card.company)};${v(card.department)}`,
-    `TITLE;CHARSET=UTF-8:${v(`${card.role} / ${card.title}`)}`,
-    `TEL;TYPE=CELL,VOICE:${card.phone}`,
-    `EMAIL;TYPE=INTERNET,WORK:${card.email}`,
-    `URL:${card.website}`,
-    `URL;TYPE=CARD:${cardUrl(card, origin)}`,
-    `NOTE;CHARSET=UTF-8:${v(card.tagline)}`,
-    'END:VCARD',
-    '',
-  ].join('\r\n');
-}

@@ -1,9 +1,8 @@
 // 디지털 명함 공개 페이지(로그인 없이 열림). worker.js 가 /card/* 를 여기로 보낸다.
-//   /card/<slug>       명함 앞·뒷면, 전화·문자·메일·웹사이트, 연락처 저장, SNS 공유 (휴대폰 화면 기준)
-//   /card/<slug>.vcf   연락처 파일
+//   /card/<slug>       명함 앞·뒷면, 전화·문자·메일·웹사이트, SNS 공유 (휴대폰 화면 기준)
 //   /card/<slug>.json  명함 값(그룹웨어 화면 확인용)
 // 값은 화면과 같은 파일(web/src/groupware/config/businessCards.js)에서 읽는다.
-import { BUSINESS_CARDS, cardHeadline, cardImage, cardShareText, cardUrl, cardVcard, shareTargets } from '../web/src/groupware/config/businessCards.js';
+import { BUSINESS_CARDS, cardHeadline, cardImage, cardShareText, cardUrl, shareTargets } from '../web/src/groupware/config/businessCards.js';
 
 export const isCardPath = (pathname) => pathname === '/card' || pathname.startsWith('/card/');
 
@@ -17,7 +16,6 @@ const ICONS = {
   phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
   web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
   image: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 16-5-5-9 9"/>',
-  save: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
 
@@ -85,7 +83,6 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:#7d8a95}footer a{c
 <a href="mailto:${esc(card.email)}">${icon('mail')}메일</a>
 <a href="${esc(card.website)}" target="_blank" rel="noopener">${icon('web')}웹사이트</a>
 </div>
-<a class="save" href="/card/${esc(card.slug)}.vcf">${icon('save')}연락처 저장</a>
 <button class="save alt" type="button" id="imgSave">${icon('image')}명함 이미지 저장</button>
 </section>
 <h2>명함 공유하기</h2>
@@ -128,15 +125,11 @@ copy(k==='kakao'?'링크를 복사했습니다. 카카오톡 대화창에 붙여
 }
 
 export function handleCard(request, url) {
-  const m = url.pathname.match(/^\/card\/([a-z0-9_-]+)(\.vcf|\.json)?\/?$/i);
+  const m = url.pathname.match(/^\/card\/([a-z0-9_-]+)(\.json)?\/?$/i);
   const card = m && BUSINESS_CARDS[m[1].toLowerCase()];
   if (!card) return new Response('명함을 찾을 수 없습니다.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-  // 운영 주소는 항상 https 로 적는다(공유 미리보기·연락처 파일에 남는 주소).
+  // 운영 주소는 항상 https 로 적는다(공유 미리보기에 남는 주소).
   const origin = url.hostname.endsWith('adbles.com') ? `https://${url.host}` : url.origin;
-  if (m[2] === '.vcf') {
-    const name = encodeURIComponent(`${card.name}_${card.company}.vcf`);
-    return new Response(cardVcard(card, origin), { headers: { 'Content-Type': 'text/vcard; charset=utf-8', 'Content-Disposition': `attachment; filename="${card.slug}.vcf"; filename*=UTF-8''${name}`, 'Cache-Control': 'public, max-age=600' } });
-  }
   if (m[2] === '.json') return Response.json({ ...card, url: cardUrl(card, origin) }, { headers: { 'Cache-Control': 'public, max-age=600' } });
   return new Response(page(card, origin), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=600' } });
 }
