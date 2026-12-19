@@ -201,10 +201,17 @@ async function ensureCrmTables(env) {
   // 노션 토큰이 없어도 목록 조회·등록은 되고, 업체관리로 넘길 때만 노션에 만든다.
   await run(env, `CREATE TABLE IF NOT EXISTS sales_prospects (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, region TEXT, industry TEXT, homepage TEXT,
-    homepage_status TEXT, phone TEXT, email TEXT, contact_name TEXT, service TEXT,
+    homepage_status TEXT, blog_status TEXT, blog_url TEXT, phone TEXT, mobile_phone TEXT,
+    email TEXT, contact_name TEXT, service TEXT, suggested_products TEXT,
     reason TEXT, source TEXT, checked_date TEXT,
     status TEXT NOT NULL DEFAULT '조사중', company_id TEXT,
     created_by TEXT, created_at TEXT, updated_at TEXT, transferred_at TEXT, transferred_by TEXT)`);
+  // 기존 표에 블로그·휴대폰·제안 상품 칸 추가(있으면 건너뜀, 기존 데이터 유지).
+  const cols = await all(env, 'PRAGMA table_info(sales_prospects)');
+  const have = new Set(cols.map((c) => c.name));
+  for (const col of ['blog_status', 'blog_url', 'mobile_phone', 'suggested_products']) {
+    if (!have.has(col)) await run(env, `ALTER TABLE sales_prospects ADD COLUMN ${col} TEXT`);
+  }
 }
 
 async function membersOf(env) {
@@ -274,7 +281,8 @@ async function existingRow(env, id) {
 
 
 // ---- CSV·엑셀 일괄 등록(업체관리) ----
-const IMPORT_COLS = ['업체명','지역','업종','홈페이지','홈페이지 상태','전화','이메일','담당자','제안 서비스','근거','출처','확인일'];
+const IMPORT_COLS = ['업체명','지역','업종','홈페이지','홈페이지 상태','블로그 유/무','블로그 주소','전화','휴대폰','이메일','담당자','제안 상품','제안 서비스','근거','출처','확인일'];
+const SUGGESTED_PRODUCTS = ['웹사이트 제작','그룹웨어','ERP','영업관리 시스템','AI 업무자동화','온라인·SNS 광고대행'];
 const normKey = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
 const phoneKey = (v) => String(v || '').replace(/[^0-9]/g, '');
 const dupKeyOf = (name, phone) => `${normKey(name)}|${phoneKey(phone)}`;
@@ -297,9 +305,16 @@ function importInput(schema, row, code) {
   const home = String(row['홈페이지'] || '').trim();
   if (home && home !== '없음') put(find(/홈페이지|웹사이트|url/i), home.startsWith('http') ? home : `https://${home}`, '홈페이지');
   else if (home) memo.push('홈페이지: 없음');
-  put(schema.find((f) => f.type === 'phone_number') || find(/전화|연락처|휴대/), row['전화'], '전화');
+  const blogUrl = String(row['블로그 주소'] || '').trim();
+  const blogStatus = String(row['블로그 유/무'] || '').trim() || (blogUrl ? '있음' : '');
+  if (blogUrl) put(find(/블로그/), blogUrl.startsWith('http') ? blogUrl : `https://${blogUrl}`, '블로그 주소');
+  if (blogStatus) memo.push(`블로그: ${blogStatus}`);
+  put(schema.find((f) => f.type === 'phone_number') || find(/전화|연락처/), row['전화'], '전화');
+  // 휴대폰은 공개된 대표 연락처로 입력·업로드된 값만 옮긴다.
+  put(find(/휴대폰|모바일/), row['휴대폰'], '휴대폰');
   put(schema.find((f) => f.type === 'email') || find(/이메일|메일/), row['이메일'], '이메일');
   if (row['담당자']) memo.push(`담당자: ${row['담당자']}`);
+  if (row['제안 상품']) memo.push(`제안 상품: ${row['제안 상품']}`);
   if (row['제안 서비스']) memo.push(`제안 서비스: ${row['제안 서비스']}`);
   if (row['홈페이지 상태']) memo.push(`홈페이지 상태: ${row['홈페이지 상태']}`);
   if (row['근거']) memo.push(`근거: ${row['근거']}`);
@@ -321,8 +336,10 @@ function importInput(schema, row, code) {
 // 업체관리 등록 전 조사 목록. 로그인한 전 직원이 보고 등록하고, 체크해서 업체관리로 넘긴다.
 const PROSPECT_FIELDS = {
   '업체명': 'name', '지역': 'region', '업종': 'industry', '홈페이지': 'homepage',
-  '홈페이지 상태': 'homepage_status', '전화': 'phone', '이메일': 'email', '담당자': 'contact_name',
-  '제안 서비스': 'service', '근거': 'reason', '출처': 'source', '확인일': 'checked_date',
+  '홈페이지 상태': 'homepage_status', '블로그 유/무': 'blog_status', '블로그 주소': 'blog_url',
+  '전화': 'phone', '휴대폰': 'mobile_phone', '이메일': 'email', '담당자': 'contact_name',
+  '제안 상품': 'suggested_products', '제안 서비스': 'service', '근거': 'reason',
+  '출처': 'source', '확인일': 'checked_date',
 };
 const PROSPECT_STATUSES = ['조사중', '업체관리로 넘김', '제외'];
 const prospectRow = (r) => ({
@@ -336,6 +353,21 @@ const cleanProspectInput = (body) => {
   for (const [col, key] of Object.entries(PROSPECT_FIELDS)) {
     out[key] = String(body?.[col] ?? body?.[key] ?? '').trim().slice(0, 1000);
   }
+  // '블로그' 한 열로 들어온 값도 받는다(주소면 주소+있음, 유/무면 유/무).
+  const blogAlias = String(body?.['블로그'] || '').trim();
+  if (blogAlias && !out.blog_status && !out.blog_url) {
+    if (/^(https?:\/\/|www\.|blog\.)/i.test(blogAlias)) out.blog_url = blogAlias;
+    else out.blog_status = blogAlias;
+  }
+  if (/^(유|있음|y|yes|o)$/i.test(out.blog_status)) out.blog_status = '있음';
+  else if (/^(무|없음|n|no|x)$/i.test(out.blog_status)) out.blog_status = '없음';
+  if (out.blog_url && !out.blog_status) out.blog_status = '있음';
+  if (out.blog_status === '없음') out.blog_url = '';
+  // 제안 상품은 정해진 선택지만 쉼표 목록으로 저장한다.
+  const rawProducts = Array.isArray(body?.['제안 상품']) ? body['제안 상품'].join(',')
+    : (out.suggested_products || '');
+  out.suggested_products = [...new Set(rawProducts.split(/[,;/|]/).map((v) => v.trim())
+    .filter((v) => SUGGESTED_PRODUCTS.includes(v)))].join(', ');
   return out;
 };
 
@@ -480,11 +512,13 @@ export function register(router) {
     const id = uuid();
     const now = nowIso();
     await run(ctx.env,
-      `INSERT INTO sales_prospects (id, name, region, industry, homepage, homepage_status, phone,
-         email, contact_name, service, reason, source, checked_date, status, created_by, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'조사중',?,?,?)`,
+      `INSERT INTO sales_prospects (id, name, region, industry, homepage, homepage_status, blog_status,
+         blog_url, phone, mobile_phone, email, contact_name, suggested_products, service, reason,
+         source, checked_date, status, created_by, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'조사중',?,?,?)`,
       id, input.name, input.region, input.industry, input.homepage, input.homepage_status,
-      input.phone, input.email, input.contact_name, input.service, input.reason, input.source,
+      input.blog_status, input.blog_url, input.phone, input.mobile_phone, input.email,
+      input.contact_name, input.suggested_products, input.service, input.reason, input.source,
       input.checked_date, c.user.id, now, now);
     if (assignee) {
       const result = await transferProspectItems(ctx.env, c, [{ id, assigneeUserId: assignee.id }]);
@@ -516,11 +550,13 @@ export function register(router) {
       if (seen.has(key)) { skipped += 1; continue; }
       const now = nowIso();
       await run(ctx.env,
-        `INSERT INTO sales_prospects (id, name, region, industry, homepage, homepage_status, phone,
-           email, contact_name, service, reason, source, checked_date, status, created_by, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'조사중',?,?,?)`,
+        `INSERT INTO sales_prospects (id, name, region, industry, homepage, homepage_status, blog_status,
+           blog_url, phone, mobile_phone, email, contact_name, suggested_products, service, reason,
+           source, checked_date, status, created_by, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'조사중',?,?,?)`,
         uuid(), input.name, input.region, input.industry, input.homepage, input.homepage_status,
-        input.phone, input.email, input.contact_name, input.service, input.reason, input.source,
+        input.blog_status, input.blog_url, input.phone, input.mobile_phone, input.email,
+        input.contact_name, input.suggested_products, input.service, input.reason, input.source,
         input.checked_date, c.user.id, now, now);
       seen.add(key);
       created += 1;
@@ -561,10 +597,13 @@ export function register(router) {
       status = body.status;
     }
     await run(ctx.env,
-      `UPDATE sales_prospects SET name=?, region=?, industry=?, homepage=?, homepage_status=?, phone=?,
-         email=?, contact_name=?, service=?, reason=?, source=?, checked_date=?, status=?, updated_at=? WHERE id=?`,
-      input.name, input.region, input.industry, input.homepage, input.homepage_status, input.phone,
-      input.email, input.contact_name, input.service, input.reason, input.source, input.checked_date,
+      `UPDATE sales_prospects SET name=?, region=?, industry=?, homepage=?, homepage_status=?,
+         blog_status=?, blog_url=?, phone=?, mobile_phone=?, email=?, contact_name=?,
+         suggested_products=?, service=?, reason=?, source=?, checked_date=?, status=?, updated_at=? WHERE id=?`,
+      input.name, input.region, input.industry, input.homepage, input.homepage_status,
+      input.blog_status, input.blog_url, input.phone, input.mobile_phone, input.email,
+      input.contact_name, input.suggested_products, input.service, input.reason, input.source,
+      input.checked_date,
       status, nowIso(), ctx.params.id);
     if (assignee && prospect.status !== '업체관리로 넘김') {
       const result = await transferProspectItems(ctx.env, c, [{ id: ctx.params.id, assigneeUserId: assignee.id }]);

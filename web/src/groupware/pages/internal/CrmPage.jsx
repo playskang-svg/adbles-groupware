@@ -88,7 +88,8 @@ function FieldInput({ field, value, onChange, relationOptions }) {
 }
 
 // ---- CSV·엑셀 업로드 파싱 ----
-const IMPORT_COLS = ['업체명', '지역', '업종', '홈페이지', '홈페이지 상태', '전화', '이메일', '담당자', '제안 서비스', '근거', '출처', '확인일'];
+const IMPORT_COLS = ['업체명', '지역', '업종', '홈페이지', '홈페이지 상태', '블로그 유/무', '블로그 주소', '전화', '휴대폰', '이메일', '담당자', '제안 상품', '제안 서비스', '근거', '출처', '확인일'];
+const SUGGESTED_PRODUCTS = ['웹사이트 제작', '그룹웨어', 'ERP', '영업관리 시스템', 'AI 업무자동화', '온라인·SNS 광고대행'];
 
 function parseCsvText(text) {
   const rows = [];
@@ -199,6 +200,14 @@ function tableToImportRows(table) {
   return table.slice(1).map((cells) => {
     const row = {};
     for (const col of IMPORT_COLS) row[col] = index[col] >= 0 ? String(cells[index[col]] ?? '').trim() : '';
+    // '블로그' 한 열 양식도 받는다: 주소면 블로그 주소+있음, 유/무면 유/무로 나눈다.
+    const blogIdx = head.indexOf('블로그');
+    const blogVal = blogIdx >= 0 ? String(cells[blogIdx] ?? '').trim() : '';
+    if (blogVal && !row['블로그 유/무'] && !row['블로그 주소']) {
+      if (/^(https?:\/\/|www\.|blog\.)/i.test(blogVal)) { row['블로그 주소'] = blogVal; row['블로그 유/무'] = '있음'; }
+      else row['블로그 유/무'] = blogVal;
+    }
+    if (row['블로그 주소'] && !row['블로그 유/무']) row['블로그 유/무'] = '있음';
     return row;
   }).filter((row) => Object.values(row).some(Boolean));
 }
@@ -648,7 +657,7 @@ export default function CrmPage() {
 
 
   const downloadTemplate = () => {
-    const sample = '예시업체,경기 수원시,인테리어,http://example.co.kr,노후(HTTPS 없음),031-000-0000,,,리뉴얼,HTTPS 없음·공지 최종 2021년,http://example.co.kr,2026-12-19';
+    const sample = '예시업체,경기 수원시,인테리어,http://example.co.kr,노후(HTTPS 없음),있음,https://blog.naver.com/example,031-000-0000,,,,"웹사이트 제작, 온라인·SNS 광고대행",리뉴얼,HTTPS 없음·공지 최종 2021년,http://example.co.kr,2026-12-19';
     const blob = new Blob([`\ufeff${IMPORT_COLS.join(',')}\r\n${sample}`], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1278,15 +1287,40 @@ export default function CrmPage() {
               <form onSubmit={submitProspectForm}>
                 <div className="gw-crm-form">
                   {IMPORT_COLS.map((col) => (
-                    <label key={col} className={['근거', '출처'].includes(col) ? 'wide' : undefined}>
+                    <label key={col} className={['근거', '출처', '제안 상품'].includes(col) ? 'wide' : undefined}>
                       {col}{col === '업체명' ? ' *' : ''}
-                      {['근거', '출처', '홈페이지 상태'].includes(col) ? (
+                      {col === '블로그 유/무' ? (
+                        <select value={prospectForm.values[col] || ''}
+                          onChange={(e) => setProspectForm((f) => ({ ...f, values: { ...f.values, [col]: e.target.value, ...(e.target.value === '없음' ? { '블로그 주소': '' } : {}) } }))}>
+                          <option value="">미확인</option>
+                          <option value="있음">있음</option>
+                          <option value="없음">없음</option>
+                        </select>
+                      ) : col === '제안 상품' ? (
+                        <span style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 10px', paddingTop: 4 }}>
+                          {SUGGESTED_PRODUCTS.map((prod) => {
+                            const picked = String(prospectForm.values[col] || '').split(',').map((v) => v.trim()).includes(prod);
+                            return (
+                              <label key={prod} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 400 }}>
+                                <input type="checkbox" checked={picked} style={{ width: 16, height: 16 }}
+                                  onChange={(e) => setProspectForm((f) => {
+                                    const cur = String(f.values[col] || '').split(',').map((v) => v.trim()).filter(Boolean);
+                                    const next = e.target.checked ? [...new Set([...cur, prod])] : cur.filter((v) => v !== prod);
+                                    return { ...f, values: { ...f.values, [col]: next.join(', ') } };
+                                  })} />
+                                {prod}
+                              </label>
+                            );
+                          })}
+                        </span>
+                      ) : ['근거', '출처', '홈페이지 상태'].includes(col) ? (
                         <textarea rows={2} value={prospectForm.values[col] || ''} placeholder={col}
                           onChange={(e) => setProspectForm((f) => ({ ...f, values: { ...f.values, [col]: e.target.value } }))} />
                       ) : (
-                        <input type={col === '확인일' ? 'date' : col === '이메일' ? 'email' : col === '전화' ? 'tel' : 'text'}
-                          value={prospectForm.values[col] || ''} placeholder={col}
-                          onChange={(e) => setProspectForm((f) => ({ ...f, values: { ...f.values, [col]: e.target.value } }))} />
+                        <input type={col === '확인일' ? 'date' : col === '이메일' ? 'email' : ['전화', '휴대폰'].includes(col) ? 'tel' : 'text'}
+                          value={prospectForm.values[col] || ''}
+                          placeholder={col === '휴대폰' ? '공개된 대표 휴대폰만' : col === '블로그 주소' ? 'https://blog.naver.com/…' : col}
+                          onChange={(e) => setProspectForm((f) => ({ ...f, values: { ...f.values, [col]: e.target.value, ...(col === '블로그 주소' && e.target.value.trim() ? { '블로그 유/무': '있음' } : {}) } }))} />
                       )}
                     </label>
                   ))}
@@ -1330,7 +1364,7 @@ export default function CrmPage() {
           onClick={() => { setImportDest('prospects'); importFileRef.current?.click(); }}>CSV·엑셀 업로드</button>
         <button type="button" className="gw-crm-back" style={{ margin: 0 }} onClick={downloadTemplate}>양식 다운로드</button>
         <input type="search" value={prospectSearch} onChange={(e) => setProspectSearch(e.target.value)}
-          placeholder="업체명·지역·업종·전화 검색" aria-label="조사대상 검색" />
+          placeholder="업체명·지역·업종·전화·휴대폰·블로그·제안 상품 검색" aria-label="조사대상 검색" />
         <select value={prospectStatus} onChange={(e) => setProspectStatus(e.target.value)} aria-label="조사대상 상태 필터">
           <option value="">상태 전체</option>
           <option value="조사중">조사중</option>
@@ -1360,8 +1394,8 @@ export default function CrmPage() {
                       return next;
                     })} />
                 </th>
-                <th>업체명</th><th>지역 · 업종</th><th>홈페이지</th><th>전화</th>
-                <th>제안 서비스 · 근거</th><th>상태</th><th>관리</th>
+                <th>업체명</th><th>지역 · 업종</th><th>홈페이지 · 블로그</th><th>전화 · 휴대폰</th>
+                <th>제안 상품 · 서비스 · 근거</th><th>상태</th><th>관리</th>
               </tr>
             </thead>
             <tbody>
@@ -1384,10 +1418,20 @@ export default function CrmPage() {
                       ? <a href={r.row['홈페이지'].startsWith('http') ? r.row['홈페이지'] : `https://${r.row['홈페이지']}`} target="_blank" rel="noreferrer">{r.row['홈페이지']}</a>
                       : (r.row['홈페이지'] || '-')}
                     {r.row['홈페이지 상태'] && <div className="gw-sales-sub">{r.row['홈페이지 상태']}</div>}
+                    <div className="gw-sales-sub">
+                      블로그 {r.row['블로그 주소']
+                        ? <a href={r.row['블로그 주소'].startsWith('http') ? r.row['블로그 주소'] : `https://${r.row['블로그 주소']}`} target="_blank" rel="noreferrer">{r.row['블로그 주소']}</a>
+                        : (r.row['블로그 유/무'] || '미확인')}
+                    </div>
                   </td>
-                  <td>{r.row['전화'] || '-'}{r.row['이메일'] && <div className="gw-sales-sub">{r.row['이메일']}</div>}</td>
                   <td>
-                    {r.row['제안 서비스'] || '-'}
+                    {r.row['전화'] || '-'}
+                    {r.row['휴대폰'] && <div className="gw-sales-sub">휴대폰 {r.row['휴대폰']}</div>}
+                    {r.row['이메일'] && <div className="gw-sales-sub">{r.row['이메일']}</div>}
+                  </td>
+                  <td>
+                    {r.row['제안 상품'] && <div><b>{r.row['제안 상품']}</b></div>}
+                    {r.row['제안 서비스'] || (r.row['제안 상품'] ? '' : '-')}
                     {r.row['근거'] && <div className="gw-sales-sub">{oneLine(r.row['근거'])}</div>}
                     {(r.row['출처'] || r.row['확인일']) && (
                       <div className="gw-sales-sub">{[r.row['출처'], r.row['확인일']].filter(Boolean).join(' · ')}</div>
