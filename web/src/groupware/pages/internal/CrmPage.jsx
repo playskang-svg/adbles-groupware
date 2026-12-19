@@ -238,7 +238,7 @@ button.gw-crm-bar-row{cursor:pointer}
 .gw-crm-bar-row .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#334155}
 .gw-crm-bar-row .vl{white-space:nowrap;font-weight:700;color:#1e293b}
 .gw-crm-bar-track{height:12px;background:#eef2f7;border-radius:6px;overflow:hidden;min-width:0}
-.gw-crm-bar-fill{display:block;height:100%;border-radius:6px;min-width:2px}
+.gw-crm-bar-fill{display:block;height:100%;border-radius:6px}
 .gw-crm-bar-row.is-on .lb{color:#2563eb;font-weight:800}
 .gw-crm-donut-wrap{display:flex;align-items:center;gap:12px}
 .gw-crm-legend{display:grid;gap:3px;font-size:12px;min-width:0}
@@ -472,8 +472,12 @@ export default function CrmPage() {
     return ids.map((id) => companyById[id]).find(Boolean) || null;
   };
   const editableOf = (key) => schemaOf(key).filter((f) => f.editable);
-  const amountField = (key) => schemaOf(key).find((f) => f.type === 'number' && /금액|매출|단가/.test(f.name))?.name
-    || schemaOf(key).find((f) => f.type === 'number')?.name;
+  const amountField = (key) => {
+    const nums = schemaOf(key).filter((f) => f.type === 'number');
+    const pick = (re) => nums.find((f) => re.test(f.name))?.name;
+    return (key === 'targets' ? pick(/예상\s*금액/) : pick(/계약\s*금액/))
+      || pick(/금액/) || pick(/매출|단가/) || nums[0]?.name;
+  };
   const phoneOf = (row) => {
     const f = schemaOf('targets').find((x) => x.type === 'phone_number' || /연락처|전화|휴대/.test(x.name));
     const v = f ? oneLine(row.props[f.name]) : '';
@@ -981,6 +985,16 @@ export default function CrmPage() {
       color: STAGE_COLORS[stage] || '#475569',
     };
   });
+  const unknownStage = targets.filter((r) => !stages.includes(r.props['단계']));
+  if (unknownStage.length) {
+    stageRows.push({
+      stage: '단계 미지정',
+      count: unknownStage.length,
+      amount: targetAmt ? unknownStage.reduce((sum, r) => sum + num(r.props[targetAmt]), 0) : 0,
+      color: '#94a3b8',
+      unknown: true,
+    });
+  }
   const maxStageCount = Math.max(1, ...stageRows.map((r) => r.count));
   const maxStageAmount = Math.max(1, ...stageRows.map((r) => r.amount));
   const assigneeMap = new Map();
@@ -1034,7 +1048,7 @@ export default function CrmPage() {
     const inner = (
       <>
         <span className="lb" title={label}>{label}</span>
-        <span className="gw-crm-bar-track"><i className="gw-crm-bar-fill" style={{ width: `${Math.round((value / max) * 100)}%`, background: color }} /></span>
+        <span className="gw-crm-bar-track"><i className="gw-crm-bar-fill" style={{ width: `${max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0}%`, background: color }} /></span>
         <span className="vl">{valueText}</span>
       </>
     );
@@ -1058,13 +1072,13 @@ export default function CrmPage() {
       </div>
       <div className="gw-crm-charts">
         <section className="gw-crm-chart" aria-label="단계별 업체 수">
-          <h3>단계별 업체 수</h3>
+          <h3>단계별 업체 수 · 전체 {targets.length}곳</h3>
           {targets.length ? stageRows.map((r) => barRow(r.stage, r.count, maxStageCount, r.color, `${r.count}곳`,
-            () => { goTargets(''); setStageFilter(stageFilter === r.stage ? '' : r.stage); }, stageFilter === r.stage))
+            r.unknown ? null : () => { goTargets(''); setStageFilter(stageFilter === r.stage ? '' : r.stage); }, stageFilter === r.stage))
             : <div className="gw-crm-chart-empty">업체가 없습니다.</div>}
         </section>
         <section className="gw-crm-chart" aria-label="단계별 예상 금액">
-          <h3>단계별 예상 금액</h3>
+          <h3>단계별 예상 금액 · 합계 {shortWon(expectedSum)}</h3>
           {expectedSum > 0 ? stageRows.map((r) => barRow(r.stage, r.amount, maxStageAmount, r.color, shortWon(r.amount)))
             : <div className="gw-crm-chart-empty">예상 금액이 없습니다.</div>}
         </section>

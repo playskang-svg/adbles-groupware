@@ -108,8 +108,13 @@ const SALES_HOME_CSS = `
 const countText = (value, unit) => (value === null || value === undefined ? '…' : `${value}${unit}`);
 
 // 차트 축 눈금: 최대값을 보기 좋은 간격으로 나눈다. 데이터가 0이어도 축은 그린다.
-function axisTicks(max, steps = 4) {
+function axisTicks(max, steps = 4, integer = false) {
   if (!max || max <= 0) return { top: steps, ticks: Array.from({ length: steps + 1 }, (_, i) => i) };
+  if (integer) {
+    const step = Math.max(1, Math.ceil(max / steps));
+    const top = step * steps;
+    return { top, ticks: Array.from({ length: steps + 1 }, (_, i) => step * i) };
+  }
   const raw = max / steps;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
@@ -163,7 +168,7 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
   const padL = 56; const padR = 64; const padT = 36; const padB = 30;
   const plotW = W - padL - padR; const plotH = H - padT - padB;
   const plotBottom = padT + plotH;
-  const countAxis = axisTicks(Math.max(...data.map((d) => d.count), 0));
+  const countAxis = axisTicks(Math.max(...data.map((d) => d.count), 0), 4, true);
   const amountAxis = axisTicks(Math.max(...data.map((d) => d.amount), 0));
   const slot = plotW / Math.max(1, data.length);
   const barW = Math.min(44, slot * 0.36);
@@ -173,7 +178,7 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
   const linePoints = data.map((d, i) => `${xOf(i)},${yAmount(d.amount)}`).join(' ');
   const hasAmount = data.some((d) => d.amount > 0);
   const labels = comboLabels(data.map((d) => {
-    const barH = Math.max(d.count > 0 ? 3 : 0, plotBottom - yCount(d.count));
+    const barH = Math.max(0, plotBottom - yCount(Math.max(0, d.count)));
     return { count: d.count, amount: d.amount, barTop: plotBottom - barH, pointY: yAmount(d.amount), barH };
   }), padT, plotBottom);
   return (
@@ -193,7 +198,7 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
         <text x={padL - 8} y={padT - 18} textAnchor="end" fontSize="10" fontWeight="700" fill={barColor} {...CHART_HALO}>{barLabel}</text>
         <text x={W - padR + 8} y={padT - 18} fontSize="10" fontWeight="700" fill={lineColor} {...CHART_HALO}>{lineLabel}</text>
         {data.map((d, i) => {
-          const h = Math.max(d.count > 0 ? 3 : 0, plotBottom - yCount(d.count));
+          const h = Math.max(0, plotBottom - yCount(Math.max(0, d.count)));
           const rect = (
             <rect x={xOf(i) - barW / 2} y={plotBottom - h} width={barW} height={h} rx="4" fill={barColor} />
           );
@@ -279,6 +284,7 @@ function SalesHomePanel() {
   const [prospects, setProspects] = useState(null);
   const [targets, setTargets] = useState(null);
   const [targetSchema, setTargetSchema] = useState([]);
+  const [salesStages, setSalesStages] = useState(SALES_STAGES);
   const [contracts, setContracts] = useState(null);
   const [contractSchema, setContractSchema] = useState([]);
   const [targetsFailed, setTargetsFailed] = useState(false);
@@ -289,7 +295,7 @@ function SalesHomePanel() {
       .then((d) => { if (alive) setProspects(d.rows || []); })
       .catch(() => { if (alive) setProspects([]); });
     crmService.list('targets')
-      .then((d) => { if (alive) { setTargets(d.rows || []); setTargetSchema(d.schema || []); } })
+      .then((d) => { if (alive) { setTargets(d.rows || []); setTargetSchema(d.schema || []); if (d.stages?.length) setSalesStages(d.stages); } })
       .catch(() => { if (alive) { setTargets([]); setTargetsFailed(true); } });
     crmService.list('contracts')
       .then((d) => { if (alive) { setContracts(d.rows || []); setContractSchema(d.schema || []); } })
@@ -321,18 +327,31 @@ function SalesHomePanel() {
   const stageCount = (stage) => rows.filter((r) => r.props?.['단계'] === stage).length;
   const companyName = (r) => r.props?.['업체명'] || Object.values(r.props || {}).find(Boolean) || '업체';
   const num = (v) => { const n = Number(String(v ?? '').replace(/[^0-9.-]/g, '')); return Number.isFinite(n) ? n : 0; };
-  const amountFieldOf = (schema) => (schema.find((f) => f.type === 'number' && /금액|매출|단가/.test(f.name))
-    || schema.find((f) => f.type === 'number'))?.name;
+  const amountFieldOf = (schema, kind) => {
+    const nums = schema.filter((f) => f.type === 'number');
+    const pick = (re) => nums.find((f) => re.test(f.name))?.name;
+    return (kind === 'targets' ? pick(/예상\s*금액/) : pick(/계약\s*금액/))
+      || pick(/금액/) || pick(/매출|단가/) || nums[0]?.name;
+  };
   const won = (v) => `${Math.round(v).toLocaleString('ko-KR')}원`;
   const shortWon = (v) => (v >= 100000000 ? `${(v / 100000000).toFixed(1)}억`
     : v >= 10000 ? `${Math.round(v / 10000).toLocaleString('ko-KR')}만` : won(v));
-  const targetAmount = amountFieldOf(targetSchema);
-  const stageRows = SALES_STAGES.map((stage) => ({
+  const targetAmount = amountFieldOf(targetSchema, 'targets');
+  const stageRows = salesStages.map((stage) => ({
     stage,
     count: stageCount(stage),
     amount: targetAmount ? rows.filter((r) => r.props?.['단계'] === stage)
       .reduce((sum, r) => sum + num(r.props[targetAmount]), 0) : 0,
   }));
+  const unknownStage = rows.filter((r) => !salesStages.includes(r.props?.['단계']));
+  if (unknownStage.length) {
+    stageRows.push({
+      stage: '단계 미지정',
+      count: unknownStage.length,
+      amount: targetAmount ? unknownStage.reduce((sum, r) => sum + num(r.props[targetAmount]), 0) : 0,
+      unknown: true,
+    });
+  }
   const expectedSum = stageRows.reduce((sum, r) => sum + r.amount, 0);
   const dueBuckets = [
     ['연락 지연', overdue, '#dc2626', '/crm?view=targets&due=overdue'],
@@ -341,7 +360,7 @@ function SalesHomePanel() {
     ['예정 없음', rows.filter((r) => !dueOf(r)).length, '#94a3b8', '/crm?view=targets'],
   ];
   const contractRows = contracts || [];
-  const contractAmount = amountFieldOf(contractSchema);
+  const contractAmount = amountFieldOf(contractSchema, 'contracts');
   const contractDateOf = (r) => {
     const f = contractSchema.find((x) => x.type === 'date' && /계약|날짜|일자/.test(x.name))
       || contractSchema.find((x) => x.type === 'date');
@@ -387,9 +406,9 @@ function SalesHomePanel() {
       </div>
       {!targetsFailed && targets !== null && (
         <div className="gw-sales-stages" aria-label="업체관리 단계별 수">
-          {SALES_STAGES.map((stage) => (
-            <Link key={stage} className="gw-sales-chip" to={`/crm?view=targets&stage=${encodeURIComponent(stage)}`}>
-              {stage} <b>{stageCount(stage)}</b>
+          {stageRows.map((r) => (
+            <Link key={r.stage} className="gw-sales-chip" to={r.unknown ? '/crm?view=targets' : `/crm?view=targets&stage=${encodeURIComponent(r.stage)}`}>
+              {r.stage} <b>{r.count}</b>
             </Link>
           ))}
         </div>
@@ -405,7 +424,7 @@ function SalesHomePanel() {
                 formatCount={(v) => `${v}곳`} formatAmount={(v) => (v > 0 ? shortWon(v) : '0')}
                 data={stageRows.map((r) => ({
                   label: r.stage, count: r.count, amount: r.amount,
-                  to: `/crm?view=targets&stage=${encodeURIComponent(r.stage)}`,
+                  to: r.unknown ? '/crm?view=targets' : `/crm?view=targets&stage=${encodeURIComponent(r.stage)}`,
                 }))}
               />
             ) : <div className="gw-sales-chart-empty">업체가 없습니다.</div>}
