@@ -89,66 +89,104 @@ function FieldInput({ field, value, onChange, relationOptions }) {
 
 const CRM_CSS = `
 .gw-crm-page,.gw-crm-page *{box-sizing:border-box}
-.gw-crm-page{max-width:1100px;margin:0 auto;padding:0 4px 40px}
-.gw-crm-dash{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:10px 0}
-.gw-crm-stat{border:1px solid #d9dee6;border-radius:14px;padding:12px;background:#fff;text-align:left;cursor:pointer;font:inherit;min-height:72px}
-.gw-crm-stat b{display:block;font-size:20px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gw-crm-stat span{color:#5b6575;font-size:12px}
+.gw-crm-page{max-width:1280px;margin:0 auto;padding:0 4px 32px;font-size:14px}
+.gw-crm-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin:6px 0 8px}
+.gw-crm-head h1{font-size:20px;margin:0}
+.gw-crm-head span{color:#64748b;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-menu{position:sticky;top:0;z-index:5;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;background:#f1f5f9;border:1px solid #d9dee6;border-radius:12px;padding:4px;margin:0 0 10px}
+.gw-crm-menu::-webkit-scrollbar{display:none}
+.gw-crm-menu button{flex:0 0 auto;border:0;background:transparent;border-radius:9px;padding:9px 14px;font:inherit;font-size:13px;font-weight:700;color:#334155;cursor:pointer;min-height:38px;white-space:nowrap}
+.gw-crm-menu button.is-on{background:#2563eb;color:#fff}
+.gw-crm-menu button.is-side{margin-left:auto;color:#475569}
+.gw-crm-menu button.is-side + button.is-side{margin-left:0}
+.gw-crm-dash{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:6px;margin:0 0 8px}
+.gw-crm-stat{border:1px solid #d9dee6;border-radius:10px;padding:8px 10px;background:#fff;text-align:left;cursor:pointer;font:inherit;min-height:54px}
+.gw-crm-stat b{display:block;font-size:16px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-stat span{color:#5b6575;font-size:11px;white-space:nowrap}
 .gw-crm-stat.is-on{border-color:#2563eb;box-shadow:0 0 0 1px #2563eb inset}
 .gw-crm-stat.is-alert b{color:#c2410c}
-.gw-crm-stages{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
-.gw-crm-chip{border:1px solid #d9dee6;background:#fff;border-radius:999px;padding:7px 12px;cursor:pointer;font:inherit;font-size:13px;min-height:36px}
-.gw-crm-chip i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.gw-crm-charts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 10px}
+.gw-crm-chart{border:1px solid #d9dee6;border-radius:12px;background:#fff;padding:10px 12px;min-width:0}
+.gw-crm-chart h3{margin:0 0 8px;font-size:13px;color:#1e293b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-bar-row{display:grid;grid-template-columns:64px 1fr auto;align-items:center;gap:8px;width:100%;border:0;background:transparent;padding:2px 0;font:inherit;font-size:12px;text-align:left;cursor:default;min-height:22px}
+button.gw-crm-bar-row{cursor:pointer}
+.gw-crm-bar-row .lb{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#334155}
+.gw-crm-bar-row .vl{white-space:nowrap;font-weight:700;color:#1e293b}
+.gw-crm-bar-track{height:12px;background:#eef2f7;border-radius:6px;overflow:hidden;min-width:0}
+.gw-crm-bar-fill{display:block;height:100%;border-radius:6px;min-width:2px}
+.gw-crm-bar-row.is-on .lb{color:#2563eb;font-weight:800}
+.gw-crm-donut-wrap{display:flex;align-items:center;gap:12px}
+.gw-crm-legend{display:grid;gap:3px;font-size:12px;min-width:0}
+.gw-crm-legend button{display:flex;align-items:center;gap:6px;border:0;background:transparent;font:inherit;font-size:12px;padding:1px 0;cursor:pointer;text-align:left;white-space:nowrap;color:#334155}
+.gw-crm-legend i{width:9px;height:9px;border-radius:3px;flex:0 0 auto}
+.gw-crm-legend b{margin-left:auto;padding-left:10px}
+.gw-crm-months{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;align-items:end;height:104px}
+.gw-crm-month{display:grid;justify-items:center;align-content:end;gap:3px;height:100%;min-width:0}
+.gw-crm-month .mv{font-size:11px;font-weight:700;white-space:nowrap}
+.gw-crm-month .mb{width:70%;max-width:34px;background:#2563eb;border-radius:5px 5px 0 0;min-height:2px}
+.gw-crm-month .ml{font-size:11px;color:#64748b;white-space:nowrap}
+.gw-crm-recent{display:grid;gap:4px}
+.gw-crm-recent button{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;border:0;border-bottom:1px solid #eef2f7;background:transparent;padding:5px 0;font:inherit;font-size:12px;text-align:left;cursor:pointer;min-width:0}
+.gw-crm-recent .rt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700;color:#1e293b}
+.gw-crm-recent .rc{color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-recent .rd{color:#94a3b8;white-space:nowrap}
+.gw-crm-chart-empty{color:#94a3b8;font-size:12px;padding:14px 0;text-align:center}
+.gw-crm-stages{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
+.gw-crm-chip{border:1px solid #d9dee6;background:#fff;border-radius:999px;padding:5px 10px;cursor:pointer;font:inherit;font-size:12px;min-height:30px}
+.gw-crm-chip i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 .gw-crm-chip.is-on{background:#2563eb;color:#fff;border-color:#2563eb}
-.gw-crm-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 12px}
-.gw-crm-tools input[type=search]{flex:1 1 180px;min-width:0}
-.gw-crm-tools input,.gw-crm-tools select{padding:11px;border:1px solid #c9d1dd;border-radius:10px;font:inherit;min-height:44px;background:#fff}
-.gw-crm-new{width:100%;padding:15px;border:0;border-radius:14px;background:#2563eb;color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer;margin:0 0 14px;min-height:52px}
-.gw-crm-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
-.gw-crm-company{display:block;width:100%;text-align:left;border:1px solid #d9dee6;border-radius:16px;background:#fff;padding:14px;cursor:pointer;font:inherit;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+.gw-crm-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}
+.gw-crm-tools input[type=search]{flex:1 1 170px;min-width:0}
+.gw-crm-tools input,.gw-crm-tools select{padding:8px 10px;border:1px solid #c9d1dd;border-radius:9px;font:inherit;min-height:38px;background:#fff}
+.gw-crm-new{padding:9px 16px;border:0;border-radius:9px;background:#2563eb;color:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer;min-height:38px;white-space:nowrap}
+.gw-crm-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(262px,1fr));gap:8px}
+.gw-crm-company{display:block;width:100%;text-align:left;border:1px solid #d9dee6;border-radius:12px;background:#fff;padding:10px 12px;cursor:pointer;font:inherit;box-shadow:0 1px 2px rgba(15,23,42,.05)}
 .gw-crm-company:active{background:#f3f7ff}
-.gw-crm-company-top{display:flex;align-items:center;gap:8px;min-width:0}
-.gw-crm-code{color:#64748b;font-size:12px;font-weight:700;white-space:nowrap}
-.gw-crm-name{font-size:17px;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gw-crm-badge{color:#fff;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;white-space:nowrap}
-.gw-crm-line{color:#475569;font-size:13px;margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-company-top{display:flex;align-items:center;gap:7px;min-width:0}
+.gw-crm-code{color:#64748b;font-size:11px;font-weight:700;white-space:nowrap}
+.gw-crm-name{font-size:15px;font-weight:800;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-badge{color:#fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap}
+.gw-crm-line{color:#475569;font-size:12px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gw-crm-line b{color:#1e293b}
 .gw-crm-due-over{color:#c2410c;font-weight:800}
 .gw-crm-due-today{color:#b45309;font-weight:800}
-.gw-crm-card-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
-.gw-crm-amount{font-weight:800;white-space:nowrap}
-.gw-crm-call{display:inline-flex;align-items:center;min-height:40px;padding:8px 14px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:800;text-decoration:none}
-.gw-crm-empty{border:1px dashed #c9d1dd;border-radius:14px;padding:28px;text-align:center;color:#64748b}
-.gw-crm-back{min-height:44px;padding:10px 14px;border:1px solid #c9d1dd;border-radius:10px;background:#fff;font:inherit;cursor:pointer;margin:8px 0}
-.gw-crm-panel{border:1px solid #d9dee6;border-radius:16px;background:#fff;padding:16px;margin:0 0 12px}
-.gw-crm-panel h2{margin:0;font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gw-crm-panel h3{margin:0 0 10px;font-size:16px}
-.gw-crm-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:12px 0}
-.gw-crm-summary div{background:#f8fafc;border-radius:12px;padding:10px}
-.gw-crm-summary span{display:block;color:#64748b;font-size:12px}
-.gw-crm-summary b{display:block;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gw-crm-progress{height:10px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:8px 0 4px}
+.gw-crm-card-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:7px;min-height:28px}
+.gw-crm-amount{font-weight:800;white-space:nowrap;font-size:13px}
+.gw-crm-call{display:inline-flex;align-items:center;min-height:32px;padding:5px 12px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:800;text-decoration:none;font-size:13px}
+.gw-crm-empty{border:1px dashed #c9d1dd;border-radius:12px;padding:22px;text-align:center;color:#64748b}
+.gw-crm-back{min-height:38px;padding:8px 12px;border:1px solid #c9d1dd;border-radius:9px;background:#fff;font:inherit;cursor:pointer;margin:0 0 8px}
+.gw-crm-panel{border:1px solid #d9dee6;border-radius:12px;background:#fff;padding:12px;margin:0 0 8px}
+.gw-crm-panel h2{margin:0;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-panel h3{margin:0 0 8px;font-size:15px}
+.gw-crm-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:6px;margin:8px 0}
+.gw-crm-summary div{background:#f8fafc;border-radius:9px;padding:7px 9px}
+.gw-crm-summary span{display:block;color:#64748b;font-size:11px;white-space:nowrap}
+.gw-crm-summary b{display:block;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.gw-crm-progress{height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:7px 0 3px}
 .gw-crm-progress i{display:block;height:100%;background:#2563eb;border-radius:999px}
-.gw-crm-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-.gw-crm-form label{display:block;font-size:13px;color:#475569;font-weight:700}
-.gw-crm-form input,.gw-crm-form select,.gw-crm-form textarea{display:block;width:100%;margin-top:5px;padding:12px;border:1px solid #c9d1dd;border-radius:10px;font:inherit;min-height:48px;background:#fff;color:#111827}
+.gw-crm-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:9px}
+.gw-crm-form label{display:block;font-size:12px;color:#475569;font-weight:700;min-width:0}
+.gw-crm-form input,.gw-crm-form select,.gw-crm-form textarea{display:block;width:100%;margin-top:4px;padding:9px 10px;border:1px solid #c9d1dd;border-radius:9px;font:inherit;min-height:40px;background:#fff;color:#111827}
 .gw-crm-form .wide{grid-column:1/-1}
-.gw-crm-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.gw-crm-btns button,.gw-crm-btns a{min-height:48px;padding:12px 18px;border-radius:12px;font:inherit;font-weight:800;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.gw-crm-btns{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.gw-crm-btns button,.gw-crm-btns a{min-height:40px;padding:9px 15px;border-radius:10px;font:inherit;font-weight:800;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
 .gw-crm-danger{border:1px solid #fecaca;background:#fff1f2;color:#b91c1c}
-.gw-crm-timeline{display:grid;gap:8px}
-.gw-crm-item{border:1px solid #e2e8f0;border-radius:12px;padding:12px;background:#fbfcfe;text-align:left;width:100%;font:inherit}
-.gw-crm-item-title{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gw-crm-item-sub{color:#64748b;font-size:13px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.gw-crm-item-btns{display:flex;gap:6px;margin-top:10px}
-.gw-crm-item-btns button{min-height:40px;padding:8px 14px;border:1px solid #c9d1dd;border-radius:9px;background:#fff;font:inherit;cursor:pointer}
+.gw-crm-timeline{display:grid;gap:6px}
+.gw-crm-item{border:1px solid #e2e8f0;border-radius:10px;padding:9px 11px;background:#fbfcfe;text-align:left;width:100%;font:inherit;min-width:0}
+.gw-crm-item-title{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.gw-crm-item-sub{color:#64748b;font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gw-crm-item-btns{display:flex;gap:6px;margin-top:7px}
+.gw-crm-item-btns button{min-height:34px;padding:6px 12px;border:1px solid #c9d1dd;border-radius:8px;background:#fff;font:inherit;font-size:13px;cursor:pointer}
 .gw-crm-small{font-size:12px;color:#64748b}
+@media (max-width:980px){.gw-crm-charts{grid-template-columns:1fr 1fr}}
 @media (max-width:640px){
-  .gw-crm-dash{grid-template-columns:1fr 1fr}
+  .gw-crm-dash{grid-template-columns:repeat(3,1fr)}
+  .gw-crm-charts{grid-template-columns:1fr}
   .gw-crm-cards{grid-template-columns:1fr}
-  .gw-crm-tools select{flex:1 1 30%}
-  .gw-crm-form{grid-template-columns:1fr}
-  .gw-crm-stat b{font-size:17px}
+  .gw-crm-tools select{flex:1 1 28%}
+  .gw-crm-form{grid-template-columns:1fr 1fr}
+  .gw-crm-stat b{font-size:14px}
+  .gw-crm-menu{margin-left:-4px;margin-right:-4px;border-radius:0;border-left:0;border-right:0}
 }
 `;
 
@@ -167,7 +205,7 @@ export default function CrmPage() {
   const [dueFilter, setDueFilter] = useState('');
   const [sort, setSort] = useState('due');
   const [perm, setPerm] = useState(null); // {me:{loginId,label,role}, members:[...]}
-  const [showPerm, setShowPerm] = useState(false);
+  const [view, setView] = useState('dashboard'); // dashboard|targets|records|contracts|perm
   const myRole = perm?.me?.role || 'member';
   const isSuper = myRole === 'super';
   const isAdmin = myRole === 'super' || myRole === 'admin';
@@ -667,117 +705,268 @@ export default function CrmPage() {
       <span>{label}</span><b>{value}</b>
     </button>
   );
-  const goTargets = (due) => { setTab('targets'); closeDetail(); setDueFilter(due); };
+  const goTargets = (due) => { setTab('targets'); setView('targets'); closeDetail(); setDueFilter(due); };
+  const goView = (v) => { closeDetail(); setForm(null); setView(v); if (v !== 'dashboard' && v !== 'perm') setTab(v); };
+
+  // ---- 차트 계산 (권한 범위 안 데이터만 사용) ----
+  const targetAmt = amountField('targets');
+  const contractAmtField = amountField('contracts');
+  const stageRows = stages.map((stage) => {
+    const list = targets.filter((r) => r.props['단계'] === stage);
+    return {
+      stage,
+      count: list.length,
+      amount: targetAmt ? list.reduce((sum, r) => sum + num(r.props[targetAmt]), 0) : 0,
+      color: STAGE_COLORS[stage] || '#475569',
+    };
+  });
+  const maxStageCount = Math.max(1, ...stageRows.map((r) => r.count));
+  const maxStageAmount = Math.max(1, ...stageRows.map((r) => r.amount));
+  const assigneeMap = new Map();
+  for (const r of targets) {
+    const label = r.assignee?.label || '미할당';
+    const cur = assigneeMap.get(label) || { label, count: 0, amount: 0 };
+    cur.count += 1;
+    if (targetAmt) cur.amount += num(r.props[targetAmt]);
+    assigneeMap.set(label, cur);
+  }
+  const assigneeRows = [...assigneeMap.values()].sort((a, b) => b.count - a.count || b.amount - a.amount);
+  const maxAssigneeCount = Math.max(1, ...assigneeRows.map((r) => r.count));
+  const dueBuckets = [
+    { key: 'overdue', label: '지연', color: '#dc2626', count: overdue.length },
+    { key: 'today', label: '오늘', color: '#d97706', count: dueToday.length },
+    { key: 'week', label: '이번 주', color: '#2563eb', count: targets.filter((r) => dueOf(r) > today && dueOf(r) <= weekEnd).length },
+    { key: 'later', label: '이후', color: '#16a34a', count: targets.filter((r) => dueOf(r) > weekEnd).length },
+    { key: 'none', label: '미정', color: '#cbd5e1', count: targets.filter((r) => !dueOf(r)).length },
+  ];
+  const dueTotal = dueBuckets.reduce((sum, b) => sum + b.count, 0);
+  let donutAcc = 0;
+  const donutSegments = dueBuckets.filter((b) => b.count > 0).map((b) => {
+    const frac = dueTotal ? b.count / dueTotal : 0;
+    const seg = { ...b, dash: `${frac * 100} ${100 - frac * 100}`, offset: 25 - donutAcc * 100 };
+    donutAcc += frac;
+    return seg;
+  });
+  const contractDateField = schemaOf('contracts').find((f) => f.type === 'date' && /계약|날짜|일자|체결/.test(f.name))?.name
+    || schemaOf('contracts').find((f) => f.type === 'date')?.name;
+  const contractDateOf = (r) => String((contractDateField && r.props[contractDateField]) || r.createdTime || r.lastEdited || '').slice(0, 10);
+  const monthRows = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date();
+    d.setDate(1);
+    d.setMonth(d.getMonth() - (5 - i));
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const list = rowsOf('contracts').filter((r) => contractDateOf(r).slice(0, 7) === key);
+    return {
+      key,
+      label: `${d.getMonth() + 1}월`,
+      count: list.length,
+      amount: contractAmtField ? list.reduce((sum, r) => sum + num(r.props[contractAmtField]), 0) : 0,
+    };
+  });
+  const maxMonthCount = Math.max(1, ...monthRows.map((r) => r.count));
+  const recentRecords = [...rowsOf('records')]
+    .sort((a, b) => String(b.props['날짜'] || b.lastEdited || '').localeCompare(String(a.props['날짜'] || a.lastEdited || '')))
+    .slice(0, 5);
+  const shortWon = (n) => (n >= 100000000 ? `${(n / 100000000).toFixed(1)}억` : n >= 10000 ? `${Math.round(n / 10000).toLocaleString('ko-KR')}만` : won(n));
+
+  const barRow = (label, value, max, color, valueText, onClick, active) => {
+    const inner = (
+      <>
+        <span className="lb" title={label}>{label}</span>
+        <span className="gw-crm-bar-track"><i className="gw-crm-bar-fill" style={{ width: `${Math.round((value / max) * 100)}%`, background: color }} /></span>
+        <span className="vl">{valueText}</span>
+      </>
+    );
+    return onClick ? (
+      <button key={label} type="button" className={`gw-crm-bar-row${active ? ' is-on' : ''}`} onClick={onClick}>{inner}</button>
+    ) : (
+      <div key={label} className="gw-crm-bar-row">{inner}</div>
+    );
+  };
+
+  const dashboard = (
+    <>
+      <div className="gw-crm-dash">
+        {stat('전체 업체', `${targets.length}곳`, () => { goTargets(''); setStageFilter(''); }, !dueFilter && !stageFilter)}
+        {stat('연락 지연', `${overdue.length}곳`, () => goTargets('overdue'), dueFilter === 'overdue', overdue.length > 0)}
+        {stat('오늘 연락', `${dueToday.length}곳`, () => goTargets('today'), dueFilter === 'today')}
+        {stat('이번 주 연락', `${dueWeek.length}곳`, () => goTargets('week'), dueFilter === 'week')}
+        {stat('예상 금액', won(expectedSum), () => { goTargets(''); setSort('amount'); }, false)}
+        {stat('계약', `${rowsOf('contracts').length}건 · ${won(contractSum)}`, () => goView('contracts'), false)}
+        {stat('계약 완료율', `${doneRate}% (${doneCount}곳)`, () => { goTargets(''); setStageFilter('계약 완료'); }, stageFilter === '계약 완료')}
+      </div>
+      <div className="gw-crm-charts">
+        <section className="gw-crm-chart" aria-label="단계별 업체 수">
+          <h3>단계별 업체 수</h3>
+          {targets.length ? stageRows.map((r) => barRow(r.stage, r.count, maxStageCount, r.color, `${r.count}곳`,
+            () => { goTargets(''); setStageFilter(stageFilter === r.stage ? '' : r.stage); }, stageFilter === r.stage))
+            : <div className="gw-crm-chart-empty">업체가 없습니다.</div>}
+        </section>
+        <section className="gw-crm-chart" aria-label="단계별 예상 금액">
+          <h3>단계별 예상 금액</h3>
+          {expectedSum > 0 ? stageRows.map((r) => barRow(r.stage, r.amount, maxStageAmount, r.color, shortWon(r.amount)))
+            : <div className="gw-crm-chart-empty">예상 금액이 없습니다.</div>}
+        </section>
+        <section className="gw-crm-chart" aria-label="담당자별 업체">
+          <h3>담당자별 업체 수 · 금액</h3>
+          {assigneeRows.length ? assigneeRows.map((r) => barRow(r.label, r.count, maxAssigneeCount,
+            r.label === '미할당' ? '#94a3b8' : '#2563eb', `${r.count}곳 · ${shortWon(r.amount)}`))
+            : <div className="gw-crm-chart-empty">업체가 없습니다.</div>}
+        </section>
+        <section className="gw-crm-chart" aria-label="연락 일정">
+          <h3>연락 일정</h3>
+          {dueTotal ? (
+            <div className="gw-crm-donut-wrap">
+              <svg viewBox="0 0 42 42" width="92" height="92" role="img" aria-label="연락 일정 도넛 차트">
+                <circle cx="21" cy="21" r="15.915" fill="none" stroke="#eef2f7" strokeWidth="6" />
+                {donutSegments.map((seg) => (
+                  <circle key={seg.key} cx="21" cy="21" r="15.915" fill="none" stroke={seg.color} strokeWidth="6"
+                    strokeDasharray={seg.dash} strokeDashoffset={seg.offset} />
+                ))}
+                <text x="21" y="20" textAnchor="middle" fontSize="7" fontWeight="800" fill="#1e293b">{dueTotal}</text>
+                <text x="21" y="26" textAnchor="middle" fontSize="4" fill="#64748b">업체</text>
+              </svg>
+              <div className="gw-crm-legend">
+                {dueBuckets.map((b) => (
+                  <button key={b.key} type="button"
+                    onClick={() => { if (['overdue', 'today', 'week'].includes(b.key)) goTargets(b.key === 'week' ? 'week' : b.key); else goTargets(''); }}>
+                    <i style={{ background: b.color }} />{b.label}<b>{b.count}곳</b>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : <div className="gw-crm-chart-empty">업체가 없습니다.</div>}
+        </section>
+        <section className="gw-crm-chart" aria-label="월별 계약">
+          <h3>월별 계약 (최근 6개월)</h3>
+          {rowsOf('contracts').length ? (
+            <div className="gw-crm-months">
+              {monthRows.map((r) => (
+                <div key={r.key} className="gw-crm-month" title={`${r.key} ${r.count}건 · ${won(r.amount)}`}>
+                  <span className="mv">{r.count}건</span>
+                  <span className="mb" style={{ height: `${Math.max(3, Math.round((r.count / maxMonthCount) * 58))}px` }} />
+                  <span className="ml">{r.label}</span>
+                </div>
+              ))}
+            </div>
+          ) : <div className="gw-crm-chart-empty">계약이 없습니다.</div>}
+        </section>
+        <section className="gw-crm-chart" aria-label="최근 진행 기록">
+          <h3>최근 진행 기록</h3>
+          {recentRecords.length ? (
+            <div className="gw-crm-recent">
+              {recentRecords.map((r) => {
+                const company = relatedCompany(r);
+                return (
+                  <button key={r.id} type="button" onClick={() => (company ? openDetail(company.id) : goView('records'))}>
+                    <span className="rd">{String(r.props['날짜'] || r.lastEdited || '').slice(5, 10) || '-'}</span>
+                    <span className="rt">{oneLine(rowTitle('records', r))}</span>
+                    <span className="rc">{company ? companyName(company) : ''}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : <div className="gw-crm-chart-empty">진행 기록이 없습니다.</div>}
+        </section>
+      </div>
+    </>
+  );
+
+  const permPanel = isSuper && (
+    <section className="gw-crm-panel" aria-label="권한 설정">
+      <h3>권한 설정</h3>
+      <div className="gw-crm-timeline">
+        {(perm?.members || []).map((m) => (
+          <div key={m.id} className="gw-crm-item">
+            <div className="gw-crm-item-title">{m.label}</div>
+            <div className="gw-crm-item-sub">{m.loginId} · {ROLE_LABEL[m.role] || m.role}</div>
+            {m.role === 'super' ? (
+              <p className="gw-crm-small">수퍼어드민으로 고정입니다.</p>
+            ) : (
+              <div className="gw-crm-form" style={{ marginTop: 8 }}>
+                <label>역할
+                  <select
+                    value={m.role}
+                    disabled={busy}
+                    onChange={async (e) => {
+                      setBusy(true); setError('');
+                      try {
+                        await crmService.setRole(m.id, e.target.value);
+                        setNotice(`${m.label} 역할을 ${ROLE_LABEL[e.target.value]}(으)로 바꿨습니다.`);
+                        setPerm(await crmService.me());
+                      } catch (problem) { setError(problem?.message || '역할을 바꾸지 못했습니다.'); }
+                      finally { setBusy(false); }
+                    }}
+                  >
+                    <option value="admin">관리자</option>
+                    <option value="member">임직원</option>
+                    <option value="viewer">조회만</option>
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <p className="gw-crm-small">기본값은 임직원입니다. 임직원은 자기에게 할당된 업체만 보고 편집합니다. 미할당 업체는 관리자 이상만 봅니다.</p>
+    </section>
+  );
+
+  const menuItems = [
+    ['dashboard', '대시보드'],
+    ['targets', `업체 ${targets.length}`],
+    ['records', `진행 기록 ${rowsOf('records').length}`],
+    ['contracts', `계약 ${rowsOf('contracts').length}`],
+    ...(isSuper ? [['perm', '권한 설정']] : []),
+  ];
 
   return (
     <div className="gw-page gw-crm-page">
       <style>{CRM_CSS}</style>
-      <header className="gw-page-header">
-        <div>
-          <h1>영업 CRM</h1>
-          <p>업체 카드를 눌러 업체 페이지에서 관리합니다. 데이터는 노션과 연동됩니다.
-            {perm?.me && <> · {perm.me.label} ({ROLE_LABEL[myRole]})</>}</p>
-          {isSuper && (
-            <button type="button" className="gw-secondary-button" onClick={() => setShowPerm((v) => !v)}>권한 설정</button>
-          )}
-        </div>
-      </header>
-
-      {isSuper && showPerm && (
-        <section className="gw-crm-panel" aria-label="권한 설정">
-          <h3>권한 설정</h3>
-          <div className="gw-crm-timeline">
-            {(perm?.members || []).map((m) => (
-              <div key={m.id} className="gw-crm-item">
-                <div className="gw-crm-item-title">{m.label}</div>
-                <div className="gw-crm-item-sub">{m.loginId} · {ROLE_LABEL[m.role] || m.role}</div>
-                {m.role === 'super' ? (
-                  <p className="gw-crm-small">수퍼어드민으로 고정입니다.</p>
-                ) : (
-                  <div className="gw-crm-form" style={{ marginTop: 8 }}>
-                    <label>역할
-                      <select
-                        value={m.role}
-                        disabled={busy}
-                        onChange={async (e) => {
-                          setBusy(true); setError('');
-                          try {
-                            await crmService.setRole(m.id, e.target.value);
-                            setNotice(`${m.label} 역할을 ${ROLE_LABEL[e.target.value]}(으)로 바꿨습니다.`);
-                            setPerm(await crmService.me());
-                          } catch (problem) { setError(problem?.message || '역할을 바꾸지 못했습니다.'); }
-                          finally { setBusy(false); }
-                        }}
-                      >
-                        <option value="admin">관리자</option>
-                        <option value="member">임직원</option>
-                        <option value="viewer">조회만</option>
-                      </select>
-                    </label>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-          <p className="gw-crm-small">기본값은 임직원입니다. 임직원은 자기에게 할당된 업체만 보고 편집합니다. 미할당 업체는 관리자 이상만 봅니다.</p>
-        </section>
-      )}
+      <div className="gw-crm-head">
+        <h1>영업 CRM</h1>
+        <span>노션 연동{perm?.me && <> · {perm.me.label} ({ROLE_LABEL[myRole]})</>}</span>
+      </div>
+      <nav className="gw-crm-menu" aria-label="CRM 메뉴">
+        {menuItems.map(([key, label]) => (
+          <button key={key} type="button" className={!detail && view === key ? 'is-on' : ''} onClick={() => goView(key)}>{label}</button>
+        ))}
+        <button type="button" className="is-side" onClick={load}>새로고침</button>
+        <button type="button" className="is-side" onClick={exportCsv}>CSV</button>
+      </nav>
 
       {notice && <div className="gw-notice" role="status">{notice}</div>}
       {error && <div className="gw-notice gw-notice--warning" role="alert">{error}</div>}
 
-      {detail ? renderDetail() : (
+      {detail ? renderDetail() : view === 'perm' ? permPanel : view === 'dashboard' ? (
+        data ? dashboard : <div className="gw-crm-empty">불러오는 중…</div>
+      ) : (
         <>
-          {data && (
-            <>
-              <div className="gw-crm-dash">
-                {stat('전체 업체', `${targets.length}곳`, () => { goTargets(''); setStageFilter(''); }, tab === 'targets' && !dueFilter && !stageFilter)}
-                {stat('연락 지연', `${overdue.length}곳`, () => goTargets(dueFilter === 'overdue' ? '' : 'overdue'), dueFilter === 'overdue', overdue.length > 0)}
-                {stat('오늘 연락', `${dueToday.length}곳`, () => goTargets(dueFilter === 'today' ? '' : 'today'), dueFilter === 'today')}
-                {stat('이번 주 연락', `${dueWeek.length}곳`, () => goTargets(dueFilter === 'week' ? '' : 'week'), dueFilter === 'week')}
-                {stat('예상 금액 합계', won(expectedSum), () => { goTargets(''); setSort('amount'); }, false)}
-                {stat('계약', `${rowsOf('contracts').length}건 · ${won(contractSum)}`, () => setTab('contracts'), tab === 'contracts')}
-                {stat('계약 완료율', `${doneRate}% (${doneCount}곳)`, () => { goTargets(''); setStageFilter('계약 완료'); }, stageFilter === '계약 완료')}
-              </div>
-              <div className="gw-crm-stages" aria-label="단계별 업체 수">
-                {stages.map((s) => {
-                  const count = targets.filter((r) => r.props['단계'] === s).length;
-                  return (
-                    <button
-                      key={s} type="button"
-                      className={`gw-crm-chip${stageFilter === s ? ' is-on' : ''}`}
-                      onClick={() => { setTab('targets'); setStageFilter(stageFilter === s ? '' : s); }}
-                    >
-                      <i style={{ background: STAGE_COLORS[s] || '#475569' }} />{s} {count}
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-
-          <div className="gw-letter-tabs" role="tablist" aria-label="CRM 목록">
-            {TABS.map(([key, label]) => (
-              <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'is-on' : ''} onClick={() => setTab(key)}>
-                {label}
-              </button>
-            ))}
-            <button type="button" onClick={load}>새로고침</button>
-          </div>
-
-          {(tab === 'targets' ? isSuper : canEdit) && (
-            <button
-              type="button"
-              className="gw-crm-new"
-              onClick={() => openForm(tab)}
-            >
-              {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 진행 기록' : '+ 새 계약'}
-            </button>
+          {tab === 'targets' && (
+            <div className="gw-crm-stages" aria-label="단계별 업체 수">
+              {stages.map((s) => {
+                const count = targets.filter((r) => r.props['단계'] === s).length;
+                return (
+                  <button
+                    key={s} type="button"
+                    className={`gw-crm-chip${stageFilter === s ? ' is-on' : ''}`}
+                    onClick={() => setStageFilter(stageFilter === s ? '' : s)}
+                  >
+                    <i style={{ background: STAGE_COLORS[s] || '#475569' }} />{s} {count}
+                  </button>
+                );
+              })}
+            </div>
           )}
 
           {formPanel}
 
           <div className="gw-crm-tools">
+            {(tab === 'targets' ? isSuper : canEdit) && (
+              <button type="button" className="gw-crm-new" onClick={() => openForm(tab)}>
+                {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 진행 기록' : '+ 새 계약'}
+              </button>
+            )}
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="업체코드·업체명·담당자·연락처 검색" aria-label="검색" />
             {tab === 'targets' && (
               <>
@@ -789,6 +978,12 @@ export default function CrmPage() {
                   <option value="">담당 전체</option>
                   {owners.map((o) => <option key={o} value={o}>{o}</option>)}
                 </select>
+                <select value={dueFilter} onChange={(e) => setDueFilter(e.target.value)} aria-label="연락 일정 필터">
+                  <option value="">일정 전체</option>
+                  <option value="overdue">연락 지연</option>
+                  <option value="today">오늘 연락</option>
+                  <option value="week">이번 주 연락</option>
+                </select>
               </>
             )}
             <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="정렬">
@@ -797,17 +992,14 @@ export default function CrmPage() {
               <option value="name">이름 순</option>
               <option value="amount">금액 순</option>
             </select>
-            <button type="button" className="gw-secondary-button" onClick={exportCsv}>CSV</button>
             <span className="gw-crm-small">{filtered.length}건</span>
           </div>
 
           {!data && <div className="gw-crm-empty">불러오는 중…</div>}
           {data && filtered.length === 0 && <div className="gw-crm-empty">조건에 맞는 내용이 없습니다.</div>}
-          {tab === 'targets' ? (
-            <div className="gw-crm-cards">{filtered.map(renderCompanyCard)}</div>
-          ) : (
-            <div className="gw-crm-cards">{filtered.map((r) => renderItemCard(tab, r))}</div>
-          )}
+          <div className="gw-crm-cards">
+            {tab === 'targets' ? filtered.map(renderCompanyCard) : filtered.map((r) => renderItemCard(tab, r))}
+          </div>
         </>
       )}
     </div>
