@@ -505,15 +505,22 @@ function TopPresence() {
                   <span className="gw-online-peek-dot" aria-hidden="true" />
                   <strong>{person.display_name}{person.is_me ? ' (나)' : ''}</strong>
                   {person.department_name && <small>{person.department_name}</small>}
-                  {!person.is_me && <span className="gw-toppresence-talk">대화하기</span>}
                 </button>
                 {!person.is_me && (
-                  <button
-                    type="button" className="gw-toppresence-letter"
-                    title={`${person.display_name}님에게 사내레터 보내기`}
-                    aria-label={`${person.display_name}님에게 사내레터 보내기`}
-                    onClick={() => go(`/letters?to=${encodeURIComponent(person.profile_id)}&name=${encodeURIComponent(person.display_name)}`)}
-                  >레터</button>
+                  <>
+                    <button
+                      type="button" className="gw-toppresence-action"
+                      title={`${person.display_name}님과 그룹톡 대화하기`}
+                      aria-label={`${person.display_name}님과 그룹톡 대화하기`}
+                      onClick={() => go(`/talk?with=${encodeURIComponent(person.profile_id)}`)}
+                    >톡</button>
+                    <button
+                      type="button" className="gw-toppresence-action"
+                      title={`${person.display_name}님에게 사내레터 보내기`}
+                      aria-label={`${person.display_name}님에게 사내레터 보내기`}
+                      onClick={() => go(`/letters?to=${encodeURIComponent(person.profile_id)}&name=${encodeURIComponent(person.display_name)}`)}
+                    >레터</button>
+                  </>
                 )}
               </li>
             ))}
