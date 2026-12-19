@@ -4,11 +4,11 @@ import { crmService } from '../../services/crmService.js';
 
 // 영업 CRM(노션 연동): 업체 카드 리스트 -> 업체 페이지 구조. 모바일 우선.
 const TABS = [
-  ['targets', '업체'],
+  ['targets', '업체관리'],
   ['records', '진행 기록'],
   ['contracts', '계약 관리'],
 ];
-const TAB_LABEL = { targets: '업체', records: '진행 기록', contracts: '계약 관리' };
+const TAB_LABEL = { targets: '업체관리', records: '진행 기록', contracts: '계약 관리' };
 const STAGE_FALLBACK = ['발굴', '첫 연락', '상담·미팅', '제안·견적', '협상', '계약 완료', '보류', '실패'];
 const ROLE_LABEL = { super: '수퍼어드민', admin: '관리자', member: '임직원', viewer: '조회만' };
 const STAGE_COLORS = {
@@ -600,7 +600,7 @@ export default function CrmPage() {
     const email = emailOf(detail);
     return (
       <>
-        <button type="button" className="gw-crm-back" onClick={backToList}>← 업체 목록</button>
+        <button type="button" className="gw-crm-back" onClick={backToList}>← 업체관리</button>
         <section className="gw-crm-panel" aria-label="업체 페이지">
           <div className="gw-crm-company-top">
             <span className="gw-crm-code">{companyCode(detail)}</span>
@@ -914,7 +914,7 @@ export default function CrmPage() {
 
   const menuItems = [
     ['dashboard', '대시보드'],
-    ['targets', `업체 ${targets.length}`],
+    ['targets', `업체관리 ${targets.length}`],
     ['records', `진행 기록 ${rowsOf('records').length}`],
     ['contracts', `계약 ${rowsOf('contracts').length}`],
     ...(isSuper ? [['perm', '권한 설정']] : []),
