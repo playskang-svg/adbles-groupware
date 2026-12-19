@@ -10,6 +10,7 @@ const TABS = [
 ];
 const TAB_LABEL = { targets: '업체', records: '진행 기록', contracts: '계약 관리' };
 const STAGE_FALLBACK = ['발굴', '첫 연락', '상담·미팅', '제안·견적', '협상', '계약 완료', '보류', '실패'];
+const ROLE_LABEL = { super: '수퍼어드민', admin: '관리자', member: '임직원', viewer: '조회만' };
 const STAGE_COLORS = {
   '발굴': '#64748b', '첫 연락': '#0284c7', '상담·미팅': '#7c3aed', '제안·견적': '#d97706',
   '협상': '#db2777', '계약 완료': '#16a34a', '보류': '#a16207', '실패': '#b91c1c',
@@ -165,6 +166,12 @@ export default function CrmPage() {
   const [ownerFilter, setOwnerFilter] = useState('');
   const [dueFilter, setDueFilter] = useState('');
   const [sort, setSort] = useState('due');
+  const [perm, setPerm] = useState(null); // {me:{loginId,label,role}, members:[...]}
+  const [showPerm, setShowPerm] = useState(false);
+  const myRole = perm?.me?.role || 'member';
+  const isSuper = myRole === 'super';
+  const isAdmin = myRole === 'super' || myRole === 'admin';
+  const canEdit = myRole !== 'viewer';
 
   const load = useCallback(() => {
     setError('');
@@ -176,6 +183,49 @@ export default function CrmPage() {
       });
   }, []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { crmService.me().then(setPerm).catch(() => setPerm(null)); }, []);
+
+  // 업체 페이지를 브라우저 히스토리에 쌓아 뒤로가기=목록, 앞으로가기=업체 페이지 복원이 되게 한다.
+  const crmUrl = (id) => {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set('company', id);
+    else url.searchParams.delete('company');
+    return url;
+  };
+  const openDetail = (id) => {
+    if (!id || id === detailId) return;
+    window.history.pushState({ gwCrmDetailId: id, gwCrmPushed: true }, '', crmUrl(id));
+    setDetailId(id);
+    window.scrollTo({ top: 0 });
+  };
+  const closeDetail = () => {
+    window.history.replaceState({ gwCrmDetailId: '', gwCrmPushed: false }, '', crmUrl(''));
+    setDetailId('');
+  };
+  const backToList = () => {
+    setForm(null);
+    if (window.history.state?.gwCrmDetailId && window.history.state?.gwCrmPushed) window.history.back();
+    else closeDetail();
+  };
+  useEffect(() => {
+    const initialId = new URLSearchParams(window.location.search).get('company') || '';
+    window.history.replaceState(
+      { gwCrmDetailId: initialId, gwCrmPushed: false },
+      '',
+      crmUrl(initialId),
+    );
+    if (initialId) setDetailId(initialId);
+    const onPopState = (event) => {
+      const id = event.state?.gwCrmDetailId
+        ?? new URLSearchParams(window.location.search).get('company')
+        ?? '';
+      setForm(null);
+      setDetailId(id || '');
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rowsOf = (key) => data?.[key]?.rows || [];
   const schemaOf = (key) => data?.[key]?.schema || [];
@@ -291,7 +341,7 @@ export default function CrmPage() {
       } else {
         const created = await crmService.add(key, form.values);
         setNotice(form.quick ? '진행 기록을 추가했습니다.' : `${TAB_LABEL[key]}을(를) 추가했습니다.`);
-        if (key === 'targets' && created?.id) setDetailId(created.id);
+        if (key === 'targets' && created?.id) openDetail(created.id);
       }
       setForm(null);
       load();
@@ -306,7 +356,7 @@ export default function CrmPage() {
     setBusy(true); setError('');
     try {
       await crmService.remove(key, row.id);
-      if (detailId === row.id) setDetailId('');
+      if (detailId === row.id) closeDetail();
       if (form?.id === row.id) setForm(null);
       setNotice('삭제했습니다.');
       load();
@@ -349,7 +399,7 @@ export default function CrmPage() {
     if (q) {
       list = list.filter((r) => {
         const company = tab === 'targets' ? r : relatedCompany(r);
-        const hay = Object.values(r.props).join(' ')
+        const hay = Object.values(r.props).join(' ') + ` ${r.assignee?.label || ''} ${r.assignee?.loginId || ''}`
           + (company ? ` ${companyName(company)} ${companyCode(company)}` : '');
         return norm(hay).includes(q);
       });
@@ -415,8 +465,8 @@ export default function CrmPage() {
         role="button"
         tabIndex={0}
         aria-label={`${companyName(row)} 업체 페이지 열기`}
-        onClick={() => setDetailId(row.id)}
-        onKeyDown={(e) => { if (e.key === 'Enter') setDetailId(row.id); }}
+        onClick={() => openDetail(row.id)}
+        onKeyDown={(e) => { if (e.key === 'Enter') openDetail(row.id); }}
       >
         <div className="gw-crm-company-top">
           <span className="gw-crm-code">{companyCode(row)}</span>
@@ -424,7 +474,9 @@ export default function CrmPage() {
           {stageBadge(row.props['단계'])}
         </div>
         <div className="gw-crm-line">
-          {[row.props['담당 직원'], row.props['업종'], row.props['관심 상품']].filter(Boolean).join(' · ') || '담당·업종 미입력'}
+          {`담당 ${row.assignee?.label || '미할당'}`}
+          {[row.props['업종'], row.props['관심 상품']].filter(Boolean).length
+            ? ` · ${[row.props['업종'], row.props['관심 상품']].filter(Boolean).join(' · ')}` : ''}
         </div>
         <div className="gw-crm-line">
           다음 연락{' '}
@@ -463,9 +515,9 @@ export default function CrmPage() {
         </div>
         {sub && <div className="gw-crm-item-sub">{sub}</div>}
         <div className="gw-crm-item-btns">
-          {company && <button type="button" onClick={() => setDetailId(company.id)}>업체 보기</button>}
-          <button type="button" onClick={() => openForm(key, row)}>수정</button>
-          <button type="button" onClick={() => remove(key, row)}>삭제</button>
+          {company && <button type="button" onClick={() => openDetail(company.id)}>업체 보기</button>}
+          {canEdit && <button type="button" onClick={() => openForm(key, row)}>수정</button>}
+          {isAdmin && <button type="button" onClick={() => remove(key, row)}>삭제</button>}
         </div>
       </div>
     );
@@ -510,7 +562,7 @@ export default function CrmPage() {
     const email = emailOf(detail);
     return (
       <>
-        <button type="button" className="gw-crm-back" onClick={() => { setDetailId(''); setForm(null); }}>← 업체 목록</button>
+        <button type="button" className="gw-crm-back" onClick={backToList}>← 업체 목록</button>
         <section className="gw-crm-panel" aria-label="업체 페이지">
           <div className="gw-crm-company-top">
             <span className="gw-crm-code">{companyCode(detail)}</span>
@@ -523,15 +575,44 @@ export default function CrmPage() {
             <div><span>진행 기록</span><b>{records.length}건</b></div>
             <div><span>계약</span><b>{contracts.length}건{contractTotal ? ` · ${won(contractTotal)}` : ''}</b></div>
             <div><span>다음 연락일</span><b className={dueOf(detail) && dueOf(detail) < today ? 'gw-crm-due-over' : undefined}>{dueOf(detail) || '미정'}</b></div>
-            <div><span>담당</span><b>{detail.props['담당 직원'] || '미배정'}</b></div>
+            <div><span>담당</span><b>{detail.assignee?.label || '미할당'}</b></div>
           </div>
           <div className="gw-crm-btns">
             {phone && <a className="gw-crm-call" href={`tel:${phone.replace(/[^0-9+]/g, '')}`}>전화 {phone}</a>}
             {email && <a className="gw-secondary-button" href={`mailto:${email}`}>메일</a>}
-            <button type="button" className="gw-primary-button" onClick={() => openForm('records', null, relationPreset('records', detail.id), true)}>진행 기록 추가</button>
-            <button type="button" className="gw-secondary-button" onClick={() => openForm('contracts', null, relationPreset('contracts', detail.id))}>계약 추가</button>
+            {canEdit && <button type="button" className="gw-primary-button" onClick={() => openForm('records', null, relationPreset('records', detail.id), true)}>진행 기록 추가</button>}
+            {canEdit && <button type="button" className="gw-secondary-button" onClick={() => openForm('contracts', null, relationPreset('contracts', detail.id))}>계약 추가</button>}
           </div>
         </section>
+
+        {isAdmin && (
+          <section className="gw-crm-panel" aria-label="담당자 할당">
+            <h3>담당자 할당</h3>
+            <div className="gw-crm-form">
+              <label>담당 아이디
+                <select
+                  value={detail.assignee?.id || ''}
+                  disabled={busy}
+                  onChange={async (e) => {
+                    setBusy(true); setError('');
+                    try {
+                      await crmService.setAssignee(detail.id, e.target.value || null);
+                      setNotice(e.target.value ? '담당자를 할당했습니다.' : '담당자 할당을 해제했습니다.');
+                      load();
+                    } catch (problem) { setError(problem?.message || '할당하지 못했습니다.'); }
+                    finally { setBusy(false); }
+                  }}
+                >
+                  <option value="">미할당</option>
+                  {(perm?.members || []).map((m) => (
+                    <option key={m.id} value={m.id}>{m.label} · {ROLE_LABEL[m.role] || m.role}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="gw-crm-small">할당된 임직원은 자기 업체만 보고 편집할 수 있습니다.</p>
+          </section>
+        )}
 
         {formPanel}
 
@@ -539,6 +620,7 @@ export default function CrmPage() {
           <h3>기본정보</h3>
           {detailValues && (
             <form onSubmit={saveDetail}>
+              <fieldset disabled={!canEdit} style={{ border: 0, margin: 0, padding: 0 }}>
               <div className="gw-crm-form">
                 {editableOf('targets').map((field) => (
                   <label key={field.name} className={field.type === 'rich_text' ? 'wide' : undefined}>
@@ -552,9 +634,10 @@ export default function CrmPage() {
                   </label>
                 ))}
               </div>
+              </fieldset>
               <div className="gw-crm-btns">
-                <button type="submit" className="gw-primary-button" disabled={busy}>저장</button>
-                <button type="button" className="gw-crm-danger" disabled={busy} onClick={() => remove('targets', detail)}>업체 삭제</button>
+                {canEdit && <button type="submit" className="gw-primary-button" disabled={busy}>저장</button>}
+                {isAdmin && <button type="button" className="gw-crm-danger" disabled={busy} onClick={() => remove('targets', detail)}>업체 삭제</button>}
               </div>
             </form>
           )}
@@ -584,7 +667,7 @@ export default function CrmPage() {
       <span>{label}</span><b>{value}</b>
     </button>
   );
-  const goTargets = (due) => { setTab('targets'); setDetailId(''); setDueFilter(due); };
+  const goTargets = (due) => { setTab('targets'); closeDetail(); setDueFilter(due); };
 
   return (
     <div className="gw-page gw-crm-page">
@@ -592,9 +675,53 @@ export default function CrmPage() {
       <header className="gw-page-header">
         <div>
           <h1>영업 CRM</h1>
-          <p>업체 카드를 눌러 업체 페이지에서 관리합니다. 데이터는 노션과 연동됩니다.</p>
+          <p>업체 카드를 눌러 업체 페이지에서 관리합니다. 데이터는 노션과 연동됩니다.
+            {perm?.me && <> · {perm.me.label} ({ROLE_LABEL[myRole]})</>}</p>
+          {isSuper && (
+            <button type="button" className="gw-secondary-button" onClick={() => setShowPerm((v) => !v)}>권한 설정</button>
+          )}
         </div>
       </header>
+
+      {isSuper && showPerm && (
+        <section className="gw-crm-panel" aria-label="권한 설정">
+          <h3>권한 설정</h3>
+          <div className="gw-crm-timeline">
+            {(perm?.members || []).map((m) => (
+              <div key={m.id} className="gw-crm-item">
+                <div className="gw-crm-item-title">{m.label}</div>
+                <div className="gw-crm-item-sub">{m.loginId} · {ROLE_LABEL[m.role] || m.role}</div>
+                {m.role === 'super' ? (
+                  <p className="gw-crm-small">수퍼어드민으로 고정입니다.</p>
+                ) : (
+                  <div className="gw-crm-form" style={{ marginTop: 8 }}>
+                    <label>역할
+                      <select
+                        value={m.role}
+                        disabled={busy}
+                        onChange={async (e) => {
+                          setBusy(true); setError('');
+                          try {
+                            await crmService.setRole(m.id, e.target.value);
+                            setNotice(`${m.label} 역할을 ${ROLE_LABEL[e.target.value]}(으)로 바꿨습니다.`);
+                            setPerm(await crmService.me());
+                          } catch (problem) { setError(problem?.message || '역할을 바꾸지 못했습니다.'); }
+                          finally { setBusy(false); }
+                        }}
+                      >
+                        <option value="admin">관리자</option>
+                        <option value="member">임직원</option>
+                        <option value="viewer">조회만</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <p className="gw-crm-small">기본값은 임직원입니다. 임직원은 자기에게 할당된 업체만 보고 편집합니다. 미할당 업체는 관리자 이상만 봅니다.</p>
+        </section>
+      )}
 
       {notice && <div className="gw-notice" role="status">{notice}</div>}
       {error && <div className="gw-notice gw-notice--warning" role="alert">{error}</div>}
@@ -638,13 +765,15 @@ export default function CrmPage() {
             <button type="button" onClick={load}>새로고침</button>
           </div>
 
-          <button
-            type="button"
-            className="gw-crm-new"
-            onClick={() => openForm(tab)}
-          >
-            {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 진행 기록' : '+ 새 계약'}
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              className="gw-crm-new"
+              onClick={() => openForm(tab)}
+            >
+              {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 진행 기록' : '+ 새 계약'}
+            </button>
+          )}
 
           {formPanel}
 

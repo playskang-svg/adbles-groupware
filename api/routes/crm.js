@@ -3,6 +3,7 @@
 // 토큰은 Worker secret NOTION_TOKEN 으로만 둔다. 없으면 503으로 분명히 알린다.
 import { fail } from '../lib/http.js';
 import { requireMember } from '../lib/auth.js';
+import { all, first, run, nowIso } from '../lib/db.js';
 
 const NOTION_VERSION = '2025-09-03';
 // 노션 '애드블스 영업 CRM' 페이지 아래 데이터베이스 3개의 data source id.
@@ -176,50 +177,223 @@ function toProps(schema, input, { partial = false } = {}) {
   return props;
 }
 
+// ---- 아이디별 권한·담당자 할당 ----
+// 역할: super(수퍼어드민, 아이디 sk 고정) > admin(관리자) > member(임직원) > viewer(조회만).
+// sk 외 기본값은 member(임직원). 할당은 노션 스키마를 바꾸지 않고 D1 매핑으로 둔다.
+const SUPER_LOGIN = 'sk';
+const CRM_ROLES = ['admin', 'member', 'viewer'];
+const ROLE_RANK = { super: 0, admin: 1, member: 2, viewer: 3 };
+const loginOf = (email) => String(email || '').split('@')[0].trim().toLowerCase();
+// hk 는 화면에 'hk (임직원)'으로 표시한다.
+const memberLabel = (loginId, name) => {
+  if (loginId === 'hk') return 'hk (임직원)';
+  return name && name !== loginId ? `${loginId} (${name})` : loginId;
+};
+
+async function ensureCrmTables(env) {
+  await run(env, `CREATE TABLE IF NOT EXISTS crm_roles (
+    user_id TEXT PRIMARY KEY, role TEXT NOT NULL, updated_at TEXT, updated_by TEXT)`);
+  await run(env, `CREATE TABLE IF NOT EXISTS crm_assignments (
+    company_id TEXT PRIMARY KEY, assignee_user_id TEXT NOT NULL, updated_at TEXT, updated_by TEXT)`);
+}
+
+async function membersOf(env) {
+  const rows = await all(env,
+    `SELECT u.id, u.email, p.name, p.full_name FROM users u JOIN profiles p ON p.id=u.id
+      WHERE p.membership_status='approved' AND p.employment_status<>'resigned'
+      ORDER BY u.email`);
+  const roleRows = await all(env, 'SELECT user_id, role FROM crm_roles');
+  const stored = Object.fromEntries(roleRows.map((r) => [r.user_id, r.role]));
+  return rows.map((r) => {
+    const loginId = loginOf(r.email);
+    const name = r.full_name || r.name || '';
+    return {
+      id: r.id, loginId, name, label: memberLabel(loginId, name),
+      role: loginId === SUPER_LOGIN ? 'super' : (CRM_ROLES.includes(stored[r.id]) ? stored[r.id] : 'member'),
+    };
+  });
+}
+
+async function crmContext(ctx) {
+  const { user } = await requireMember(ctx);
+  await ensureCrmTables(ctx.env);
+  const members = await membersOf(ctx.env);
+  const me = members.find((m) => m.id === user.id)
+    || { id: user.id, loginId: loginOf(user.email), name: '', label: memberLabel(loginOf(user.email), ''),
+         role: loginOf(user.email) === SUPER_LOGIN ? 'super' : 'member' };
+  const assignRows = await all(ctx.env, 'SELECT company_id, assignee_user_id FROM crm_assignments');
+  const assignments = Object.fromEntries(assignRows.map((r) => [r.company_id, r.assignee_user_id]));
+  return { user, me, members, assignments, role: me.role };
+}
+
+const atLeast = (role, min) => ROLE_RANK[role] <= ROLE_RANK[min];
+const canSeeCompany = (c, companyId) => atLeast(c.role, 'admin') || c.assignments[companyId] === c.user.id;
+function forbid() { fail(403, '이 업체에 대한 권한이 없습니다.', 'crm_forbidden'); }
+function requireCrm(c, min) { if (!atLeast(c.role, min)) forbid(); }
+
+const assigneeOf = (c, companyId) => {
+  const uid = c.assignments[companyId];
+  if (!uid) return null;
+  const m = c.members.find((x) => x.id === uid);
+  return m ? { id: m.id, loginId: m.loginId, label: m.label } : { id: uid, loginId: '', label: '(알 수 없음)' };
+};
+const withAssignee = (c, row) => ({ ...row, assignee: assigneeOf(c, row.id) });
+
+// 진행 기록·계약 행이 연결된 업체 id 목록.
+const linkedCompanyIds = (row) => Object.values(row.relations || {}).flat();
+const canSeeLinked = (c, row) => atLeast(c.role, 'admin')
+  || linkedCompanyIds(row).some((id) => c.assignments[id] === c.user.id);
+
+// 입력 본문에서 업체 relation id 를 뽑는다.
+function inputCompanyIds(schema, body) {
+  const ids = [];
+  for (const f of schema) {
+    if (f.type !== 'relation' || (f.relationKey || 'targets') !== 'targets') continue;
+    const raw = body[f.name];
+    if (raw === undefined) continue;
+    const list = Array.isArray(raw) ? raw : String(raw).split(',');
+    ids.push(...list.map((v) => String(v).trim()).filter(Boolean));
+  }
+  return ids;
+}
+
+async function existingRow(env, id) {
+  const page = await notion(env, `/pages/${encodeURIComponent(id)}`);
+  return toRow(page);
+}
+
 export function register(router) {
   const P = '/api/gw/crm';
 
+  // 내 권한 + (관리자 이상이면) 회원 목록. 화면 버튼 표시용이며 실제 차단은 각 API가 한다.
+  router.add('GET', `${P}/me`, async (ctx) => {
+    const c = await crmContext(ctx);
+    return {
+      me: { id: c.me.id, loginId: c.me.loginId, label: c.me.label, role: c.role },
+      members: atLeast(c.role, 'admin') ? c.members : [],
+    };
+  });
+
+  // 권한 설정: 수퍼어드민(sk)만. sk 본인은 고정이라 바꿀 수 없다.
+  router.add('GET', `${P}/permissions`, async (ctx) => {
+    const c = await crmContext(ctx);
+    requireCrm(c, 'super');
+    return { members: c.members };
+  });
+  router.add('PUT', `${P}/permissions/:userId`, async (ctx) => {
+    const c = await crmContext(ctx);
+    requireCrm(c, 'super');
+    const body = await ctx.body();
+    if (!CRM_ROLES.includes(body.role)) fail(400, '역할 값이 올바르지 않습니다.', 'invalid_role');
+    const target = c.members.find((m) => m.id === ctx.params.userId);
+    if (!target) fail(404, '회원을 찾을 수 없습니다.', 'member_not_found');
+    if (target.loginId === SUPER_LOGIN) fail(400, 'sk는 수퍼어드민으로 고정입니다.', 'super_fixed');
+    await run(ctx.env,
+      `INSERT INTO crm_roles (user_id, role, updated_at, updated_by) VALUES (?,?,?,?)
+       ON CONFLICT(user_id) DO UPDATE SET role=excluded.role, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+      target.id, body.role, nowIso(), c.user.id);
+    return { ok: true, id: target.id, role: body.role };
+  });
+
+  // 담당자 할당: 관리자 이상. assigneeUserId 가 비면 해제.
+  router.add('PUT', `${P}/assignments/:companyId`, async (ctx) => {
+    const c = await crmContext(ctx);
+    requireCrm(c, 'admin');
+    const body = await ctx.body();
+    const assigneeId = body.assigneeUserId ? String(body.assigneeUserId) : '';
+    if (!assigneeId) {
+      await run(ctx.env, 'DELETE FROM crm_assignments WHERE company_id=?', ctx.params.companyId);
+      return { ok: true, companyId: ctx.params.companyId, assignee: null };
+    }
+    const target = c.members.find((m) => m.id === assigneeId);
+    if (!target) fail(404, '회원을 찾을 수 없습니다.', 'member_not_found');
+    await run(ctx.env,
+      `INSERT INTO crm_assignments (company_id, assignee_user_id, updated_at, updated_by) VALUES (?,?,?,?)
+       ON CONFLICT(company_id) DO UPDATE SET assignee_user_id=excluded.assignee_user_id,
+         updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+      ctx.params.companyId, target.id, nowIso(), c.user.id);
+    c.assignments[ctx.params.companyId] = target.id;
+    return { ok: true, companyId: ctx.params.companyId, assignee: assigneeOf(c, ctx.params.companyId) };
+  });
+
   for (const [key, sourceId] of Object.entries(SOURCES)) {
     router.add('GET', `${P}/${key}`, async (ctx) => {
-      await requireMember(ctx);
+      const c = await crmContext(ctx);
       const [rows, schema] = await Promise.all([queryAll(ctx.env, sourceId), schemaOf(ctx.env, sourceId)]);
+      const visible = key === 'targets'
+        ? rows.filter((r) => canSeeCompany(c, r.id)).map((r) => withAssignee(c, r))
+        : rows.filter((r) => canSeeLinked(c, r));
       const extra = key === 'targets' ? { stages: STAGES, owners: OWNERS } : {};
-      return { rows, schema, ...extra };
+      return { rows: visible, schema, ...extra };
     });
 
     router.add('POST', `${P}/${key}`, async (ctx) => {
-      await requireMember(ctx);
+      const c = await crmContext(ctx);
+      requireCrm(c, 'member'); // 조회만(viewer)은 추가 불가
       const body = await ctx.body();
       const schema = await schemaOf(ctx.env, sourceId);
+      if (key !== 'targets' && !atLeast(c.role, 'admin')) {
+        const ids = inputCompanyIds(schema, body);
+        if (!ids.length || ids.some((id) => c.assignments[id] !== c.user.id)) forbid();
+      }
       const page = await notion(ctx.env, '/pages', {
         method: 'POST',
         body: { parent: { data_source_id: sourceId }, properties: toProps(schema, body) },
       });
-      return toRow(page);
+      const row = toRow(page);
+      if (key === 'targets') {
+        // 임직원이 등록하면 자기에게 자동 할당. 관리자는 지정한 담당자(없으면 미할당).
+        const assigneeId = atLeast(c.role, 'admin')
+          ? (body._assigneeUserId && c.members.some((m) => m.id === body._assigneeUserId) ? body._assigneeUserId : '')
+          : c.user.id;
+        if (assigneeId) {
+          await run(ctx.env,
+            `INSERT INTO crm_assignments (company_id, assignee_user_id, updated_at, updated_by) VALUES (?,?,?,?)
+             ON CONFLICT(company_id) DO UPDATE SET assignee_user_id=excluded.assignee_user_id,
+               updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+            row.id, assigneeId, nowIso(), c.user.id);
+          c.assignments[row.id] = assigneeId;
+        }
+        return withAssignee(c, row);
+      }
+      return row;
     });
 
     router.add('PATCH', `${P}/${key}/:id`, async (ctx) => {
-      await requireMember(ctx);
+      const c = await crmContext(ctx);
+      requireCrm(c, 'member');
       const body = await ctx.body();
       const schema = await schemaOf(ctx.env, sourceId);
+      if (!atLeast(c.role, 'admin')) {
+        if (key === 'targets') {
+          if (c.assignments[ctx.params.id] !== c.user.id) forbid();
+        } else {
+          const existing = await existingRow(ctx.env, ctx.params.id);
+          if (!canSeeLinked(c, existing)) forbid();
+          const ids = inputCompanyIds(schema, body);
+          if (ids.some((id) => c.assignments[id] !== c.user.id)) forbid();
+        }
+      }
       const properties = toProps(schema, body, { partial: true });
       if (!Object.keys(properties).length) fail(400, '바꿀 내용이 없습니다.', 'nothing_to_update');
       const page = await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, {
         method: 'PATCH',
         body: { properties },
       });
-      return toRow(page);
+      const row = toRow(page);
+      return key === 'targets' ? withAssignee(c, row) : row;
     });
 
-    // 삭제는 노션 휴지통으로 보내는 것이라 노션에서 되돌릴 수 있다.
+    // 삭제는 관리자 이상만. 노션 휴지통으로 보내는 것이라 노션에서 되돌릴 수 있다.
     router.add('DELETE', `${P}/${key}/:id`, async (ctx) => {
-      await requireMember(ctx);
+      const c = await crmContext(ctx);
+      requireCrm(c, 'admin');
       await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, {
         method: 'PATCH',
         body: { archived: true },
       });
+      if (key === 'targets') await run(ctx.env, 'DELETE FROM crm_assignments WHERE company_id=?', ctx.params.id);
       return { ok: true, id: ctx.params.id };
     });
   }
 }
-

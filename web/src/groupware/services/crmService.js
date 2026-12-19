@@ -19,4 +19,8 @@ export const crmService = {
   updateTarget: (id, input) => call(`/targets/${encodeURIComponent(id)}`, { method: 'PATCH', body: input }),
   records: () => call('/records'),
   contracts: () => call('/contracts'),
+  me: () => call('/me'),
+  permissions: () => call('/permissions'),
+  setRole: (userId, role) => call(`/permissions/${encodeURIComponent(userId)}`, { method: 'PUT', body: { role } }),
+  setAssignee: (companyId, assigneeUserId) => call(`/assignments/${encodeURIComponent(companyId)}`, { method: 'PUT', body: { assigneeUserId: assigneeUserId || null } }),
 };
