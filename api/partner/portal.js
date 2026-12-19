@@ -1,12 +1,14 @@
 // 애드블스 파트너 포털: partner.adbles.com (다른 주소에서는 /partner 아래). 서버에서 HTML 을 만들어 내준다.
 //  /            소개(등급·수익 확정 흐름)          /join /login /forgot /reset   가입·로그인·비밀번호 찾기
 //  /dashboard   내 등급·링크·주문 진행·수익·출금      /terms                       파트너 약관
+//  /product/<상품>  상품 상세·영업자료(QR·소개 문구)   /p/<상품>  고객용 원페이지 랜딩(상담·결제 연결)
 //  /r/<코드>/<상품>  링크 클릭 기록 → .adbles.com 쿠키(adb_ref, 30일) → 상품 페이지
 //  /api/*       가입·로그인·계정·출금 신청 + /api/hook/order(web.adbles.com 이 알려 주는 주문)
 import { all, first, run, nowIso, uuid } from '../lib/db.js';
 import { hashPassword, verifyPassword, sha256Hex } from '../lib/auth.js';
 import { sealPassword } from '../lib/webmailCrypto.js';
 import { sendSystemMail } from '../lib/systemMail.js';
+import qrcode from './qrcode.js'; // QR 생성(MIT, Kazuhiko Arase)
 import {
   CODE_RE, REF_DAYS, LINK_PRODUCTS, productOf, STAGES, STAGE_LABEL, COMMISSION_LABEL, PAYOUT_LABEL, KIND_LABEL, TYPE_LABEL, TAX_TYPES, SERVICE_NAME,
   won, esc, maskName, ymd, getSettings, getGrades, activeGrades, rateFor, rateSummary, gradeName, payoutTax, taxTypeOf, newCode,
@@ -84,13 +86,16 @@ label.c{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:0 0 10
 .prog{display:flex;gap:3px;min-width:200px}.prog i{flex:1;height:6px;border-radius:4px;background:#e1e9eb}.prog i.on{background:var(--teal)}.prog-l{font-size:12.5px;color:var(--sub);margin-top:4px;white-space:nowrap}
 .note{font-size:13px;color:var(--sub)}.muted{color:var(--sub)}
 details.card summary{cursor:pointer;font-weight:800}
+.pcards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.pcard{display:block;background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;text-decoration:none;color:var(--ink)}.pcard:hover{border-color:var(--teal)}.pcard .art{height:118px;display:flex;align-items:flex-end;padding:14px;color:#fff;position:relative}.pcard .art svg{position:absolute;right:12px;top:12px;opacity:.92}.pcard .art b{font-size:19px;line-height:1.35;max-width:78%}.pcard .in{padding:14px 16px 16px}.pcard .price{font-weight:800;color:var(--teal);margin:6px 0 4px}.pcard p{margin:0;color:var(--sub);font-size:14px}.pcard .go{margin-top:10px;font-weight:800;color:var(--orange);font-size:14px}
+.qrbox{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}.qrbox .qr{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px;line-height:0}.qrbox .qr svg{width:196px;height:196px}
+textarea.copy{width:100%;min-height:96px;border:1.5px solid #cfdcdf;border-radius:11px;padding:10px 12px;font:inherit;font-size:14px;background:#f8fbfb;color:var(--ink)}
 footer.ft{margin-top:40px;padding:26px 0 40px;border-top:1px solid var(--line);font-size:12.5px;color:var(--sub)}
-@media(max-width:760px){.steps{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}.top nav a.hide-m{display:none}.hero{padding:40px 0 34px}.top .wrap{flex-wrap:wrap;padding-top:8px;padding-bottom:8px;row-gap:4px}.logo{font-size:15px}.logo small{display:none}.top nav a{font-size:13px;padding:6px 8px}}
+@media(max-width:900px){.pcards{grid-template-columns:1fr 1fr}}@media(max-width:760px){.pcards{grid-template-columns:1fr}.steps{grid-template-columns:1fr 1fr}.stats{grid-template-columns:1fr 1fr}.top nav a.hide-m{display:none}.hero{padding:40px 0 34px}.top .wrap{flex-wrap:wrap;padding-top:8px;padding-bottom:8px;row-gap:4px}.logo{font-size:15px}.logo small{display:none}.top nav a{font-size:13px;padding:6px 8px}}
 `;
 
 const FORM_JS = String.raw`document.querySelectorAll('form[data-api]').forEach(function(f){f.addEventListener('submit',async function(e){e.preventDefault();var b=f.querySelector('button[type=submit]'),m=f.querySelector('.msg');var d=Object.fromEntries(new FormData(f));f.querySelectorAll('input[type=checkbox]').forEach(function(c){d[c.name]=c.checked});if(f.dataset.confirm&&!confirm(f.dataset.confirm))return;if(m){m.textContent='';m.className='msg'}if(b)b.disabled=true;try{var r=await fetch(f.dataset.api,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(d)});var j=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(j.error||'잠시 뒤 다시 시도해 주세요.');if(j.message&&m){m.textContent=j.message;m.className='msg ok'}if(j.next)location.href=j.next;else if(!j.message)location.reload()}catch(x){if(m){m.textContent=x.message;m.className='msg err'}}finally{if(b)b.disabled=false}})});document.querySelectorAll('[data-copy]').forEach(function(b){b.addEventListener('click',async function(){try{await navigator.clipboard.writeText(b.dataset.copy);var t=b.textContent;b.textContent='복사됨';setTimeout(function(){b.textContent=t},1400)}catch(x){prompt('아래 주소를 복사하세요',b.dataset.copy)}})});`;
 
-function shell(base, title, body, { partner = null, index = false, desc = '' } = {}) {
+function shell(base, title, body, { partner = null, index = false, desc = '', headers = {} } = {}) {
   const nav = `<a href="https://adbles.com/" class="home">애드블스 홈페이지</a>` + (partner
     ? `<a href="${base}/dashboard">내 대시보드</a><a href="${base}/logout">로그아웃</a>`
     : `<a href="${base}/login">로그인</a><a href="${base}/join" class="cta">파트너 가입</a>`);
@@ -101,7 +106,7 @@ ${index ? '' : '<meta name="robots" content="noindex">'}<link rel="icon" href="d
 ${body}
 <footer class="ft"><div class="wrap">애드블스 · 대표 박서희 · 사업자등록번호 479-93-02093 · 문의 <a href="mailto:contact@adbles.com">contact@adbles.com</a> · <a href="${base}/terms">파트너 약관</a> · <a href="https://adbles.com/">adbles.com</a></div></footer>
 <script>${FORM_JS}</script></body></html>`;
-  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', ...(index ? {} : { 'x-robots-tag': 'noindex' }) } });
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'strict-origin-when-cross-origin', 'x-frame-options': 'DENY', ...(index ? {} : { 'x-robots-tag': 'noindex' }), ...headers } });
 }
 
 // 등급표: L1~L3(자동 승급) + 예외 등급. 예전 4·5단계(legacy)는 보이지 않는다
@@ -115,6 +120,112 @@ function gradeTable(grades, current) {
   }).join('')}</tbody></table></div>`;
 }
 
+
+/* ---------- 상품 카드·상세·랜딩 ---------- */
+const PRODUCT_INFO = {
+  homepage: { price: '개발비 0원 · 기본형 월 19,000원 / 프리미엄 월 49,000원', grad: ['#0b3b4f', '#13868a'], points: ['개발비 0원으로 시작하는 구독형 웹사이트', '기본형·프리미엄 중 사업 규모에 맞게 선택', '결제까지 온라인으로 진행'], intro: '홈페이지, 개발비 0원으로 시작할 수 있어요. 기본형 월 19,000원, 프리미엄 월 49,000원(1년 선결제)이고 결제까지 온라인으로 끝납니다. 자세한 내용은 링크에서 확인해 주세요.' },
+  landing: { price: '월 19,000원 · 1년 228,000원 온라인 결제', grad: ['#0f4c53', '#3fd0c9'], points: ['원페이지 구성에 문의 폼 포함', '기본 검색 등록까지 포함', '온라인 결제로 바로 신청'], intro: '원페이지 홈페이지에 문의 폼과 기본 검색 등록까지, 월 19,000원(1년 228,000원)으로 시작할 수 있어요. 온라인 결제로 바로 신청할 수 있습니다.' },
+  premium: { price: '월 49,000원 · 1년 588,000원 온라인 결제', grad: ['#123a5c', '#2f7fc4'], points: ['5~10페이지 구성과 게시판', 'SEO 관리와 맞춤 도메인', '온라인 결제로 바로 신청'], intro: '5~10페이지 홈페이지에 게시판, SEO 관리, 맞춤 도메인까지 월 49,000원(1년 588,000원)이에요. 온라인 결제로 바로 신청할 수 있습니다.' },
+  groupware: { price: '초기 900,000원부터 + 유지보수 월 50,000원', grad: ['#2b2a5e', '#6a5acd'], points: ['업무에 맞춘 ERP·그룹웨어 구축', '상담 신청서 접수 후 계약 시 진행', '구축 뒤 유지보수 월 50,000원'], intro: '우리 회사 업무에 맞춘 ERP·그룹웨어를 초기 900,000원부터 구축할 수 있어요. 상담 신청을 남기시면 확인 후 계약 절차를 안내드립니다.' },
+  ads: { price: '상담 후 계약', grad: ['#7a3b12', '#ff8a3d'], points: ['검색·SNS 광고 운영 대행', '사업에 맞는 채널과 예산 상담', '상담 후 계약해 진행'], intro: '검색·SNS 광고 운영을 대신 맡길 수 있어요. 채널과 예산은 상담 후 정하고, 계약 뒤 운영을 시작합니다.' },
+  ai_diag: { price: '99,000원 온라인 결제 (본 구축 시 차감)', grad: ['#0b4f3a', '#2fbf8f'], points: ['반복 업무 진단과 자동화 흐름도', '구축 견적까지 제시', '본 구축 시 진단비 차감'], intro: '반복 업무를 진단하고 자동화 흐름도와 구축 견적까지 받아 볼 수 있어요. 진단비는 99,000원이고 본 구축 시 차감됩니다.' },
+  automation: { price: '시범(PoC) 490,000원부터 · 본 구축 990,000원부터', grad: ['#4a1f5c', '#a05cd6'], points: ['시범(PoC)으로 먼저 검증', '본 구축은 시범 결과 확인 후 진행', '상담 신청서 접수 후 계약 시 진행'], intro: 'AI 업무자동화를 시범(PoC) 490,000원부터 먼저 검증하고, 본 구축은 990,000원부터 진행할 수 있어요. 상담 신청을 남기시면 확인 후 안내드립니다.' },
+};
+const infoOf = (key) => PRODUCT_INFO[key] || { price: '', grad: ['#0b1d27', '#13868a'], points: [], intro: '' };
+const ART_ICON = '<svg width="52" height="52" viewBox="0 0 52 52" fill="none" aria-hidden="true"><circle cx="26" cy="26" r="23" stroke="rgba(255,255,255,.55)" stroke-width="2"/><path d="M14 34 L23 20 L29 28 L34 22 L40 34 Z" fill="rgba(255,255,255,.9)"/><circle cx="36" cy="16" r="3.5" fill="#ffd9a8"/></svg>';
+const landingUrl = (origin, base, key, code) => `${origin}${base}/p/${key}${code ? `?ref=${code}` : ''}`;
+function qrSvg(text, size = 512) {
+  const qr = qrcode(0, 'M'); qr.addData(text); qr.make();
+  const n = qr.getModuleCount(), m = 4, total = n + m * 2;
+  let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + m} ${y + m}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${total} ${total}"><rect width="${total}" height="${total}" fill="#fff"/><path d="${d}" fill="#14232b"/></svg>`;
+}
+function productCard(base, prod) {
+  const info = infoOf(prod.key);
+  return `<a class="pcard" href="${base}/product/${prod.key}"><span class="art" style="background:linear-gradient(140deg,${info.grad[0]},${info.grad[1]})">${ART_ICON}<b>${esc(prod.name)}</b></span><span class="in"><span class="pill t">${esc(TYPE_LABEL[prod.type] || '')}</span><span class="price" style="display:block">${esc(info.price)}</span><p>${esc(prod.desc)}</p><span class="go">상품 상세·영업자료 보기 →</span></span></a>`;
+}
+function payOrConsult(base, prod, code) {
+  const pay = prod.online
+    ? `<a class="btn orange" href="${code ? `${base}/r/${code}/${prod.key}` : esc(prod.url)}">온라인 결제하기</a>`
+    : '';
+  return `<div class="row">${pay}<a class="btn ${prod.online ? 'line' : 'orange'}" href="${base}/p/${prod.key}${code ? `?ref=${code}` : ''}#consult">상담 신청하기</a></div>`;
+}
+function productDetail(base, origin, prod, partner) {
+  const info = infoOf(prod.key);
+  const code = partner?.code || '';
+  const target = landingUrl(origin, base, prod.key, code);
+  const intro = `${info.intro}\n${target}\n(애드블스 파트너 활동으로 수수료를 받을 수 있습니다.)`;
+  const body = `<section class="hero" style="background:linear-gradient(140deg,${info.grad[0]},${info.grad[1]})"><div class="wrap">
+<p style="margin:0 0 8px"><a href="${base}/" style="color:#dff3f2;font-weight:700">← 파트너 홈</a></p>
+<h1>${esc(prod.name)}</h1><p>${esc(prod.desc)}</p>
+<div class="row"><span class="pill o">${esc(TYPE_LABEL[prod.type] || '')}</span><span class="pill">${esc(info.price)}</span></div>
+</div></section>
+<section class="blk"><div class="wrap"><h2>상품 설명</h2><div class="card"><ul style="margin:0;padding-left:18px">${info.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+<p class="note" style="margin:12px 0">수수료는 <b>CPS 방식</b>입니다. 클릭이나 가입만으로는 발생하지 않고, 고객이 실제로 구매(결제)한 금액을 기준으로 내 등급 요율만큼 수수료가 계산됩니다.</p>
+${payOrConsult(base, prod, code)}</div></div></section>
+<section class="blk" style="padding-top:0"><div class="wrap"><h2>영업자료</h2><p class="lead">${code ? '내 추천 코드가 들어간 랜딩페이지 주소와 QR입니다. 고객이 이 주소로 결제·상담하면 내 실적으로 기록됩니다.' : '로그인하면 내 추천 코드가 들어간 주소와 QR로 바뀝니다. 지금은 기본 주소입니다.'}</p>
+<div class="card qrbox"><div class="qr">${qrSvg(target, 196)}</div><div style="flex:1;min-width:260px">
+<p style="margin:0 0 6px"><b>랜딩페이지 주소</b></p><p class="note" style="word-break:break-all;margin:0 0 12px">${esc(target)}</p>
+<div class="row"><button type="button" class="btn sm line" data-copy="${esc(target)}">링크 복사</button>
+<a class="btn sm line" href="${base}/product/${prod.key}/qr.svg${code ? `?ref=${code}` : ''}" download="adbles-${prod.key}-qr.svg">QR 다운로드</a>
+<a class="btn sm" href="${esc(target)}" target="_blank" rel="noopener">랜딩페이지 열기</a></div>
+<p style="margin:16px 0 6px"><b>소개 문구</b></p>
+<textarea class="copy" readonly>${esc(intro)}</textarea>
+<div class="row" style="margin-top:8px"><button type="button" class="btn sm line" data-copy="${esc(intro)}">소개 문구 복사</button></div>
+</div></div></div></section>`;
+  return shell(base, prod.name, body, { partner, desc: prod.desc });
+}
+async function productLanding(env, base, origin, prod, refCode, partner) {
+  const info = infoOf(prod.key);
+  let code = '';
+  if (refCode && CODE_RE.test(refCode)) {
+    const row = await first(env, "SELECT code FROM partners WHERE code = ? AND status = 'active'", refCode);
+    if (row) code = row.code;
+  }
+  const payUrl = (() => { const u = new URL(prod.url); if (code) u.searchParams.set('ref', code); return u.toString(); })();
+  const body = `<section class="hero" style="background:linear-gradient(140deg,${info.grad[0]},${info.grad[1]})"><div class="wrap">
+<h1>${esc(prod.name)}</h1><p>${esc(prod.desc)}</p>
+<div class="row"><span class="pill o">${esc(TYPE_LABEL[prod.type] || '')}</span><span class="pill">${esc(info.price)}</span></div>
+<div class="row" style="margin-top:18px">${prod.online ? `<a class="btn orange" href="${esc(payUrl)}">온라인 결제하기</a>` : ''}<a class="btn ghost" href="#consult">상담 신청하기</a></div>
+</div></section>
+<section class="blk"><div class="wrap"><h2>이런 점이 좋습니다</h2><div class="card"><ul style="margin:0;padding-left:18px">${info.points.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+<p class="note" style="margin:12px 0 0">가격은 ${esc(info.price)}입니다.${prod.online ? ' 온라인 결제 후 진행 절차를 안내드립니다.' : ' 상담 후 계약해 진행합니다.'}</p></div></div></section>
+<section class="blk" id="consult" style="padding-top:0"><div class="wrap"><h2>상담 신청</h2><p class="lead">이름과 연락처를 남기시면 확인 후 연락드립니다.</p>
+<form class="form card" style="margin:0;max-width:560px" data-api="${base}/api/consult">
+<input type="hidden" name="product" value="${esc(prod.key)}"><input type="hidden" name="ref" value="${esc(code)}">
+<label class="f">이름<input name="name" required maxlength="40" autocomplete="name"></label>
+<label class="f">연락처(휴대폰)<input name="phone" required maxlength="20" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000"></label>
+<label class="f">문의 내용<textarea name="message" maxlength="1000" rows="4" style="display:block;width:100%;margin-top:6px;padding:10px 12px;border:1.5px solid #cfdcdf;border-radius:11px;font:inherit;font-size:16px;background:#fff;color:var(--ink)"></textarea></label>
+<label class="c"><input type="checkbox" name="agree" required><span>상담 연락을 위해 이름·연락처를 수집하는 데 동의합니다.</span></label>
+<button class="btn orange" type="submit" style="width:100%">상담 신청하기</button><p class="msg" role="alert"></p>
+${code ? '<p class="note">이 페이지는 애드블스 파트너의 소개 링크로 열렸습니다. 결제·계약 시 파트너에게 구매금액 기준 수수료(CPS)가 지급될 수 있습니다.</p>' : ''}
+</form></div></section>`;
+  return shell(base, prod.name, body, { partner, index: true, desc: prod.desc, headers: code ? { 'set-cookie': refCookie(new URL(origin).hostname, code) } : {} });
+}
+async function apiConsult(env, request, ctx) {
+  if (limited(`consult:${ipOf(request)}`, 5, 10 * 60 * 1000)) return jsonRes({ error: '신청이 많습니다. 잠시 뒤 다시 시도해 주세요.' }, 429);
+  const b = await request.json().catch(() => ({}));
+  const prod = productOf(clip(b.product, 30));
+  const name = clip(b.name, 40), phone = clip(b.phone, 20), message = clip(b.message, 1000);
+  const code = clip(b.ref, 20).toLowerCase();
+  if (!prod || prod.hidden) return jsonRes({ error: '상품을 확인해 주세요.' }, 400);
+  if (!name || phone.replace(/\D/g, '').length < 9) return jsonRes({ error: '이름과 연락처를 확인해 주세요.' }, 400);
+  if (!b.agree) return jsonRes({ error: '개인정보 수집 동의가 필요합니다.' }, 400);
+  let partner = null;
+  if (code && CODE_RE.test(code)) partner = await first(env, "SELECT id, name, code, email, phone FROM partners WHERE code = ? AND status = 'active'", code);
+  if (partner) {
+    const self = phone.replace(/\D/g, '') === String(partner.phone || '').replace(/\D/g, '') ? 1 : 0;
+    await run(env,
+      `INSERT INTO partner_orders (id, partner_id, code, source, ext_token, product, product_name, customer_name, customer_email, customer_phone4, amount, stage, ordered_at, self_flag, memo, updated_at)
+       VALUES (?, ?, ?, 'lead', ?, ?, ?, ?, '', ?, NULL, 'lead', ?, ?, ?, ?)`,
+      uuid(), partner.id, partner.code, `landing-${uuid()}`, prod.key, `${prod.name} (상담 신청)`, name, phone.replace(/\D/g, '').slice(-4), nowIso(), self, `랜딩페이지 상담 신청: ${message.slice(0, 200)}`, nowIso());
+  }
+  const mail = sendSystemMail(env, { to: ADMIN_MAIL, subject: `[애드블스 상담] ${prod.name} 상담 신청: ${name}`, title: '랜딩페이지 상담 신청이 들어왔어요', lines: [`상품: ${prod.name} (${infoOf(prod.key).price})`, `이름: ${name} · 연락처: ${phone}`, message ? `문의: ${message}` : '문의 내용 없음', partner ? `소개 파트너: ${partner.name} (${partner.code})` : '소개 파트너: 없음', '계약되면 파트너 관리 > 주문에서 금액을 넣고 단계를 "결제 완료"로 바꿔 주세요. 그때 구매금액 기준 수수료(CPS)가 계산됩니다.'], button: { label: '파트너 관리 열기', url: 'https://gw.adbles.com/groupware/admin?section=partners' } }).catch(() => {});
+  if (ctx?.waitUntil) ctx.waitUntil(mail);
+  return jsonRes({ ok: true, message: '상담 신청이 접수됐습니다. 확인 후 연락드리겠습니다.' });
+}
+
 /* ---------- 소개 ---------- */
 async function landing(env, base, partner) {
   const [grades, s] = await Promise.all([getGrades(env), getSettings(env)]);
@@ -124,14 +235,14 @@ async function landing(env, base, partner) {
   const body = `
 <section class="hero"><div class="wrap">
 <h1>애드블스 서비스를 소개하고<br><em>실결제 금액의 최대 ${top}%</em>를 수익으로 받으세요</h1>
-<p>가입하면 바로 ${esc(first ? `L${first.level} ${first.name}` : '첫')} 등급으로 시작하고, 실적이 쌓이면 등급이 자동으로 올라가요. 상품마다 내 링크를 받아 소개하고, 고객이 결제한 뒤 ${s.hold_days}일(환불 기간) 동안 취소가 없으면 수익이 확정돼 출금 신청을 할 수 있어요. 직원도, 일반인도 가입할 수 있습니다.</p>
+<p>수수료는 <b>CPS 방식</b>으로, 클릭이나 가입이 아니라 고객이 실제로 구매(결제)한 금액을 기준으로 계산됩니다. 가입하면 바로 ${esc(first ? `L${first.level} ${first.name}` : '첫')} 등급으로 시작하고, 실적이 쌓이면 등급이 자동으로 올라가요. 상품마다 내 링크를 받아 소개하고, 고객이 결제한 뒤 ${s.hold_days}일(환불 기간) 동안 취소가 없으면 수익이 확정돼 출금 신청을 할 수 있어요. 직원도, 일반인도 가입할 수 있습니다.</p>
 <div class="row">${partner ? `<a class="btn orange" href="${base}/dashboard">내 대시보드 열기</a>` : `<a class="btn orange" href="${base}/join">파트너 가입하기</a><a class="btn ghost" href="${base}/login">로그인</a>`}</div>
 </div></section>
-<section class="blk"><div class="wrap"><h2>수익이 확정되는 과정</h2><p class="lead">처음 주문이 들어온 순간부터 확정·출금까지 대시보드에서 단계별로 볼 수 있어요.</p>
+<section class="blk"><div class="wrap"><h2>수익이 확정되는 과정</h2><p class="lead">CPS(구매금액 기준 수수료) 방식입니다. 처음 주문이 들어온 순간부터 확정·출금까지 대시보드에서 단계별로 볼 수 있어요.</p>
 <ol class="steps">
 <li><b>가입하고 링크 받기</b><span>영업코드는 하나예요. 상품마다 그 코드가 들어간 링크가 바로 만들어져요.</span></li>
 <li><b>소개하기</b><span>블로그·SNS·지인에게 링크를 보내요. 링크를 누른 뒤 ${REF_DAYS}일 안의 결제·상담 신청이 내 실적이에요.</span></li>
-<li><b>결제</b><span>고객이 결제하면 실결제 금액 × 내 등급 요율로 커미션이 '확정 대기'로 잡혀요. 맞춤형 상품은 상담 뒤 계약되면 잡혀요.</span></li>
+<li><b>결제</b><span>고객이 구매(결제)하면 구매금액 × 내 등급 요율로 수수료(CPS)가 '확정 대기'로 잡혀요. 맞춤형 상품은 상담 뒤 계약되면 잡혀요.</span></li>
 <li><b>${s.hold_days}일 뒤 확정·출금</b><span>결제일부터 ${s.hold_days}일(환불 기간) 동안 취소가 없으면 확정. ${won(s.min_payout)}원부터 출금 신청할 수 있어요.</span></li>
 </ol></div></section>
 <section class="blk" style="padding-top:0"><div class="wrap"><h2>등급별 커미션</h2><p class="lead">가입하면 L1부터 시작합니다. 확정된 실적이 기준을 넘으면 다음 결제부터 높은 요율이 자동으로 적용돼요(내려가지 않아요).</p><div class="card">${gradeTable(grades, partner?.grade)}</div></div></section>
@@ -139,8 +250,8 @@ async function landing(env, base, partner) {
 <li>내 추천 링크로 가입한 파트너가 실적을 내면, 그 결제 금액의 <b>${s.referral_rate}%</b>를 회사 몫에서 따로 드려요. 추천받은 파트너의 커미션은 줄지 않아요.</li>
 <li>추천 보상은 <b>바로 아래 한 단계까지만</b> 인정해요. 그 아래(3단계 이상)는 적립하지 않아요. 가입비·구매 조건도 없어요.</li>
 </ul></div></div></section>
-<section class="blk" style="padding-top:0"><div class="wrap"><h2>소개할 수 있는 상품</h2><p class="lead">웹사이트·AI 진단은 온라인 결제까지 자동으로 기록되고, 맞춤형 상품(ERP·그룹웨어, AI 시범·본 구축)은 상담 신청이 내 실적으로 접수된 뒤 계약되면 기록돼요.</p>
-<div class="card"><div class="tbl"><table><thead><tr><th>상품</th><th>유형</th><th>설명</th></tr></thead><tbody>${LINK_PRODUCTS.filter((p) => p.key !== 'home').map((p) => `<tr><td><b>${esc(p.name)}</b></td><td>${esc(TYPE_LABEL[p.type] || '')}</td><td class="muted">${esc(p.desc)}</td></tr>`).join('')}</tbody></table></div></div></div></section>
+<section class="blk" style="padding-top:0"><div class="wrap"><h2>소개할 수 있는 상품</h2><p class="lead">카드를 누르면 상품 설명과 QR·소개 문구 같은 영업자료, 고객용 랜딩페이지를 볼 수 있어요. 웹사이트·AI 진단은 온라인 결제까지 자동으로 기록되고, 맞춤형 상품(ERP·그룹웨어, AI 시범·본 구축, 광고대행)은 상담 신청이 내 실적으로 접수된 뒤 계약되면 구매금액 기준 수수료(CPS)가 기록돼요.</p>
+<div class="pcards">${LINK_PRODUCTS.filter((p) => p.key !== 'home').map((p) => productCard(base, p)).join('')}</div></div></section>
 <section class="blk" style="padding-top:0"><div class="wrap"><h2>그룹원으로 활동하기</h2><p class="lead">파트너가 정식으로 그룹원에 가입하면 애드블스 그룹웨어에서 직접 활동할 수 있어요.</p><div class="card"><ul style="margin:0;padding-left:18px">
 <li>그룹웨어에서는 영업관리(업체관리, 진행 기록, 계약 관리), 자료실의 영업 전략 자료, 게시판과 그룹톡을 함께 사용합니다. 담당 업체가 할당되면 그 업체의 진행 상황을 직접 기록하고 관리할 수 있어요.</li>
 <li>가입과 활동 방식, 권한 범위는 상담을 통해 정합니다. 상담은 <b>강석기 대표와 직접</b> 진행해 주세요.</li>
@@ -160,7 +271,7 @@ function terms(base, s) {
 <li><b>목적</b>: 이 약관은 애드블스(이하 회사)의 서비스를 소개하고 커미션을 받는 파트너 활동의 조건을 정합니다.</li>
 <li><b>가입</b>: 만 19세 이상 누구나 가입할 수 있으며 회사 직원도 가입할 수 있습니다. 가입하면 L1 등급으로 시작합니다. 가입비나 구매 조건은 없습니다.</li>
 <li><b>실적 인정</b>: 파트너 링크를 누른 고객이 ${REF_DAYS}일 안에 결제하거나 상담을 신청하면 그 파트너의 실적입니다. 여러 파트너 링크를 눌렀다면 마지막 링크가 기준입니다. 맞춤형 상품은 상담 신청 때 저장된 영업코드(또는 상담 때 확인된 영업코드)로 회사가 계약 금액을 등록합니다.</li>
-<li><b>커미션</b>: 실제 결제 금액(할인가)에 결제 시점 등급의 상품 유형별 비율(구독형·구축형·AI 진단)을 곱합니다. 확정된 누적 실적이 등급 기준을 넘으면 등급이 자동으로 오르고, 오른 비율은 그 뒤 결제분부터 적용합니다. 회사가 지정한 예외 등급은 1년 차(첫 결제) 비율과 2년 차 이후 갱신 비율을 따로 정합니다. 등급과 비율은 회사가 정하고 바꿀 수 있으며, 바뀐 비율은 그 뒤 결제분부터 적용합니다.</li>
+<li><b>커미션(CPS)</b>: 수수료는 클릭·가입 기준(CPA)이 아니라 구매금액 기준(CPS)입니다. 실제 결제 금액(할인가)에 결제 시점 등급의 상품 유형별 비율(구독형·구축형·AI 진단)을 곱합니다. 확정된 누적 실적이 등급 기준을 넘으면 등급이 자동으로 오르고, 오른 비율은 그 뒤 결제분부터 적용합니다. 회사가 지정한 예외 등급은 1년 차(첫 결제) 비율과 2년 차 이후 갱신 비율을 따로 정합니다. 등급과 비율은 회사가 정하고 바꿀 수 있으며, 바뀐 비율은 그 뒤 결제분부터 적용합니다.</li>
 <li><b>추천인 보상</b>: 파트너가 추천해 가입한 파트너(하위 파트너)의 실적에 대해, 추천한 파트너(상위 파트너)에게 결제 금액의 ${s.referral_rate}%를 회사 몫에서 따로 지급합니다. 하위 파트너의 커미션은 줄지 않습니다. 추천 보상은 상위 한 단계까지만 인정하며, 그 위(3단계 이상)로는 적립하지 않습니다.</li>
 <li><b>확정</b>: 결제일부터 ${s.hold_days}일(환불 기간) 동안 취소·환불이 없으면 확정됩니다. 확정 전 취소·환불 건의 커미션은 자동으로 취소되고, 지급 뒤 환불된 건은 다음 지급에서 뺍니다.</li>
 <li><b>출금·세금</b>: 확정 금액이 ${won(s.min_payout)}원 이상이면 출금 신청할 수 있습니다. 개인(프리랜서)은 사업소득 원천징수(${s.tax_rate}%)를 뺀 금액을 보내고, 사업자는 원천징수 없이 세금계산서(면세사업자는 계산서)를 받은 뒤 보냅니다. 세금계산서의 품목은 실제 용역명('${SERVICE_NAME}')으로 적습니다. 지급은 파트너 명의 계좌로만 합니다.</li>
@@ -511,6 +622,7 @@ export async function handlePartner(request, env, ctx) {
     if (path === '/api/join') return apiJoin(env, request, base);
     if (path === '/api/login') return apiLogin(env, request, base);
     if (path === '/api/forgot') return apiForgot(env, request, base);
+    if (path === '/api/consult') return apiConsult(env, request, ctx);
     if (path === '/api/reset') return apiReset(env, request, base);
     const p = await currentPartner(env, request);
     if (!p) return jsonRes({ error: '다시 로그인해 주세요.', next: `${base}/login` }, 401);
@@ -526,6 +638,23 @@ export async function handlePartner(request, env, ctx) {
   if (onHost && path === '/robots.txt') return new Response(`User-agent: *\nAllow: /$\nAllow: /terms\nDisallow: /\n`, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   const p = await currentPartner(env, request);
   if (path === '/') return landing(env, base, p);
+  const pm = path.match(/^\/product\/([a-z_-]+)(\/qr\.svg)?$/);
+  if (pm) {
+    const prod = productOf(pm[1]);
+    if (!prod || prod.hidden || prod.key === 'home') return shell(base, '없는 상품', `<div class="wrap form"><h1>상품을 찾을 수 없어요</h1><p><a href="${base}/">파트너 홈으로</a></p></div>`);
+    if (pm[2]) {
+      const ref = (url.searchParams.get('ref') || '').toLowerCase();
+      const code = CODE_RE.test(ref) ? ref : '';
+      return new Response(qrSvg(landingUrl(url.origin, base, prod.key, code)), { headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'content-disposition': `attachment; filename="adbles-${prod.key}-qr.svg"`, 'cache-control': 'no-store' } });
+    }
+    return productDetail(base, url.origin, prod, p);
+  }
+  const lm = path.match(/^\/p\/([a-z_-]+)$/);
+  if (lm) {
+    const prod = productOf(lm[1]);
+    if (!prod || prod.hidden || prod.key === 'home') return shell(base, '없는 상품', `<div class="wrap form"><h1>상품을 찾을 수 없어요</h1><p><a href="${base}/">파트너 홈으로</a></p></div>`);
+    return productLanding(env, base, url.origin, prod, (url.searchParams.get('ref') || cookieOf(request, 'adb_ref') || '').toLowerCase(), p);
+  }
   if (path === '/terms') return terms(base, await getSettings(env));
   if (path === '/join') return p ? go(`${base}/dashboard`) : joinPage(base, url.searchParams.get('by') || '');
   if (path === '/login') return p ? go(`${base}/dashboard`) : loginPage(base, url.searchParams.get('next') || '');
