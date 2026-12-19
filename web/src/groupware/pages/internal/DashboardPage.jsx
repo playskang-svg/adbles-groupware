@@ -84,8 +84,8 @@ const SALES_HOME_CSS = `
 .gw-sales-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
 .gw-sales-chart{border:1px solid var(--gw-border);border-radius:12px;padding:9px 12px 7px;background:#fcfdfd;min-width:0}
 .gw-sales-chart.is-wide{grid-column:1/-1}
-.gw-sales-chart h3{margin:0;font-size:12.5px;font-weight:800;color:var(--gw-navy-950)}
-.gw-sales-legend{display:flex;flex-wrap:wrap;gap:4px 10px;margin:2px 0 0;padding:0;list-style:none;font-size:11px;color:#5b6d74}
+.gw-sales-chart h3{margin:0;font-size:10px;font-weight:800;color:var(--gw-navy-950)}
+.gw-sales-legend{display:flex;flex-wrap:wrap;gap:4px 10px;margin:2px 0 0;padding:0;list-style:none;font-size:8.8px;color:#5b6d74}
 .gw-sales-legend li{display:inline-flex;align-items:center;gap:5px}
 .gw-sales-legend .sw{width:10px;height:10px;border-radius:3px;flex:none}
 .gw-sales-legend .ln{width:16px;height:3px;border-radius:999px;flex:none}
@@ -94,9 +94,9 @@ const SALES_HOME_CSS = `
 .gw-sales-svg a{cursor:pointer}
 .gw-sales-svg a:hover rect{opacity:.78}
 .gw-sales-svg a:focus-visible{outline:3px solid rgba(46,71,83,.35);outline-offset:2px}
-.gw-sales-chart-empty{color:#6b7c83;font-size:12.5px;padding:8px 0}
+.gw-sales-chart-empty{color:#6b7c83;font-size:10px;padding:8px 0}
 .gw-sales-donut{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.gw-sales-donut ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:12px}
+.gw-sales-donut ul{margin:0;padding:0;list-style:none;display:grid;gap:4px;font-size:9.6px}
 .gw-sales-donut li a{display:inline-flex;align-items:center;gap:7px;color:var(--gw-text);text-decoration:none}
 .gw-sales-donut li a:hover span{text-decoration:underline}
 .gw-sales-donut .sw{width:10px;height:10px;border-radius:3px;flex:none}
@@ -141,12 +141,12 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
         {countAxis.ticks.map((t, i) => (
           <g key={`grid-${t}`}>
             <line x1={padL} x2={W - padR} y1={yCount(t)} y2={yCount(t)} stroke={i === 0 ? '#cbd5e1' : '#e8eef2'} strokeWidth="1" />
-            <text x={padL - 6} y={yCount(t) + 4} textAnchor="end" fontSize="11" fill="#64748b">{formatCount(t)}</text>
-            <text x={W - padR + 6} y={yCount(t) + 4} fontSize="11" fill="#64748b">{formatAmount(amountAxis.ticks[i])}</text>
+            <text x={padL - 6} y={yCount(t) + 4} textAnchor="end" fontSize="8.8" fill="#64748b">{formatCount(t)}</text>
+            <text x={W - padR + 6} y={yCount(t) + 4} fontSize="8.8" fill="#64748b">{formatAmount(amountAxis.ticks[i])}</text>
           </g>
         ))}
-        <text x={padL - 6} y={padT - 12} textAnchor="end" fontSize="11" fontWeight="700" fill={barColor}>{barLabel}</text>
-        <text x={W - padR + 6} y={padT - 12} fontSize="11" fontWeight="700" fill={lineColor}>{lineLabel}</text>
+        <text x={padL - 6} y={padT - 12} textAnchor="end" fontSize="8.8" fontWeight="700" fill={barColor}>{barLabel}</text>
+        <text x={W - padR + 6} y={padT - 12} fontSize="8.8" fontWeight="700" fill={lineColor}>{lineLabel}</text>
         {data.map((d, i) => {
           const h = Math.max(d.count > 0 ? 3 : 0, padT + plotH - yCount(d.count));
           const rect = (
@@ -160,10 +160,10 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
                   {rect}
                 </Link>
               ) : rect}
-              <text x={xOf(i)} y={padT + plotH - h - 5} textAnchor="middle" fontSize="11.5" fontWeight="750" fill="#334155">
+              <text x={xOf(i)} y={padT + plotH - h - 5} textAnchor="middle" fontSize="9.2" fontWeight="750" fill="#334155">
                 {d.count > 0 ? formatCount(d.count) : ''}
               </text>
-              <text x={xOf(i)} y={H - 14} textAnchor="middle" fontSize="11.5" fill="#5b6d74">{d.label}</text>
+              <text x={xOf(i)} y={H - 14} textAnchor="middle" fontSize="9.2" fill="#5b6d74">{d.label}</text>
             </g>
           );
         })}
@@ -176,7 +176,7 @@ function ComboChart({ data, barLabel, lineLabel, barColor, lineColor, formatCoun
                   <title>{`${d.label} ${formatAmount(d.amount)}`}</title>
                 </circle>
                 {d.amount > 0 && (
-                  <text x={xOf(i)} y={yAmount(d.amount) - 10} textAnchor="middle" fontSize="11.5" fontWeight="750" fill={lineColor}>
+                  <text x={xOf(i)} y={yAmount(d.amount) - 10} textAnchor="middle" fontSize="9.2" fontWeight="750" fill={lineColor}>
                     {formatAmount(d.amount)}
                   </text>
                 )}
@@ -210,8 +210,8 @@ function DonutChart({ data, ariaLabel }) {
             <title>{`${s.label} ${s.count}곳`}</title>
           </circle>
         ))}
-        <text x="84" y="80" textAnchor="middle" fontSize="22" fontWeight="850" fill="#0f2a3a">{total}곳</text>
-        <text x="84" y="100" textAnchor="middle" fontSize="11.5" fill="#6b7c83">전체 업체</text>
+        <text x="84" y="80" textAnchor="middle" fontSize="17.6" fontWeight="850" fill="#0f2a3a">{total}곳</text>
+        <text x="84" y="100" textAnchor="middle" fontSize="9.2" fill="#6b7c83">전체 업체</text>
       </svg>
       <ul>
         {segments.map((s) => (
