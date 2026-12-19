@@ -50,18 +50,12 @@ export function cardSignatureHtml(card, origin = CARD_ORIGIN) {
     + `<p><a href="${esc(url)}" target="_blank" rel="noopener noreferrer">디지털 명함 보기 · 연락처 저장</a></p>`;
 }
 
-// SNS 공유 주소. 카카오톡은 별도 앱 키가 없어 기기 공유창(navigator.share)으로 보낸다.
+// 공유 주소는 문자만 남긴다. 카카오톡은 별도 앱 키가 없어 기기 공유창(navigator.share)으로 보내고, URL은 링크 복사로 처리한다.
 export function shareTargets(url, text) {
   const u = encodeURIComponent(url);
   const t = encodeURIComponent(text);
   return [
-    { id: 'facebook', label: '페이스북', href: `https://www.facebook.com/sharer/sharer.php?u=${u}` },
-    { id: 'x', label: 'X', href: `https://twitter.com/intent/tweet?url=${u}&text=${t}` },
-    { id: 'linkedin', label: '링크드인', href: `https://www.linkedin.com/sharing/share-offsite/?url=${u}` },
-    { id: 'band', label: '밴드', href: `https://band.us/plugin/share?body=${encodeURIComponent(`${text}\n${url}`)}&route=${encodeURIComponent('gw.adbles.com')}` },
-    { id: 'line', label: '라인', href: `https://social-plugins.line.me/lineit/share?url=${u}` },
     { id: 'sms', label: '문자', href: `sms:?&body=${encodeURIComponent(`${text} ${url}`)}` },
-    { id: 'mail', label: '이메일', href: `mailto:?subject=${t}&body=${encodeURIComponent(`${text}\n${url}`)}` },
   ];
 }
 

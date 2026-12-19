@@ -10,18 +10,13 @@ export const isCardPath = (pathname) => pathname === '/card' || pathname.startsW
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const ICONS = {
-  share: '<path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/>',
-  facebook: '<path d="M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v6h4v-6h3l1-4h-4V8a1 1 0 0 1 1-1Z"/>',
-  x: '<path d="M4 4l16 16M20 4 4 20"/>',
-  linkedin: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 10v7M8 7v.01M12 17v-4a2 2 0 0 1 4 0v4M12 10v7"/>',
-  band: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M9 8v8h3.5a2 2 0 0 0 0-4H9m0 0h3a2 2 0 0 0 0-4H9"/>',
-  line: '<path d="M21 11c0-4.4-4-8-9-8s-9 3.6-9 8c0 4 3.2 7.2 7.5 7.9l.5 2.1 2.5-2C17.6 18.4 21 15 21 11Z"/>',
   sms: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z"/>',
   mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
   kakao: '<path d="M12 4c-5 0-9 3.1-9 7 0 2.5 1.7 4.7 4.2 6l-.9 3.4 3.9-2.6c.6.1 1.2.2 1.8.2 5 0 9-3.1 9-7s-4-7-9-7Z"/>',
   phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
   web: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+  image: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 16-5-5-9 9"/>',
   save: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
 };
 const icon = (k) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${ICONS[k]}</svg>`;
@@ -67,7 +62,8 @@ main{max-width:480px;margin:0 auto;padding:20px 16px 40px}
 .save{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;padding:14px;border-radius:12px;background:#0b1628;color:#fff;text-decoration:none;font-weight:700;font-size:15px}
 .save svg{width:20px;height:20px}
 h2{font-size:14px;margin:24px 2px 10px;color:#3c4b57}
-.shr{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.shr{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.save.alt{background:#fff;color:#0b1628;border:1.5px solid #0b1628;cursor:pointer;font:inherit}
 .sh{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 2px;border:0;border-radius:12px;background:#fff;color:#132029;text-decoration:none;font:inherit;font-size:11.5px;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.05)}
 .sh svg{width:22px;height:22px;color:#0b1628}.sh.kk svg{color:#3a1d1d}.sh.kk{background:#fee500}
 .sv{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13.5px;color:#3c4b57}
@@ -90,11 +86,11 @@ footer{margin-top:28px;text-align:center;font-size:12px;color:#7d8a95}footer a{c
 <a href="${esc(card.website)}" target="_blank" rel="noopener">${icon('web')}웹사이트</a>
 </div>
 <a class="save" href="/card/${esc(card.slug)}.vcf">${icon('save')}연락처 저장</a>
+<button class="save alt" type="button" id="imgSave">${icon('image')}명함 이미지 저장</button>
 </section>
 <h2>명함 공유하기</h2>
 <div class="shr">
 <button class="sh kk" type="button" data-share="kakao">${icon('kakao')}<span>카카오톡</span></button>
-<button class="sh" type="button" data-share="native">${icon('share')}<span>공유</span></button>
 ${shares}
 <button class="sh" type="button" data-share="copy">${icon('copy')}<span>링크 복사</span></button>
 </div>
@@ -109,7 +105,17 @@ var url=${JSON.stringify(url)},title=${JSON.stringify(text)};
 var t=document.getElementById('toast');
 function toast(m){t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(function(){t.classList.remove('on')},2200)}
 function copy(m){(navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(function(){toast(m)},function(){prompt('링크를 복사하세요',url)})}
-document.getElementById('flip').onclick=function(){this.classList.toggle('on')};
+var flip=document.getElementById('flip');
+flip.onclick=function(){this.classList.toggle('on')};
+document.getElementById('imgSave').onclick=function(){
+var back=flip.classList.contains('on');
+var src=back?${JSON.stringify(backRel)}:${JSON.stringify(frontRel)};
+var name=${JSON.stringify(card.name+'_'+card.company+'_명함')}+(back?'_뒷면':'')+'.png';
+fetch(src).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(b){
+var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();
+setTimeout(function(){URL.revokeObjectURL(a.href)},4000);toast('명함 이미지를 저장했습니다');
+}).catch(function(){window.open(src,'_blank')});
+};
 document.querySelectorAll('[data-share]').forEach(function(b){b.onclick=function(){
 var k=b.getAttribute('data-share');
 if(k==='copy')return copy('링크를 복사했습니다');
