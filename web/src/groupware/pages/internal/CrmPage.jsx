@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { crmService } from '../../services/crmService.js';
 
@@ -205,6 +205,16 @@ export default function CrmPage() {
   const [dueFilter, setDueFilter] = useState('');
   const [sort, setSort] = useState('due');
   const [perm, setPerm] = useState(null); // {me:{loginId,label,role}, members:[...]}
+  const formRef = useRef(null);
+  // 입력 폼이 열리면 폼 위치로 스크롤하고 첫 입력칸에 포커스한다(아래쪽에 열려 안 보이는 문제 방지).
+  useEffect(() => {
+    if (!form) return;
+    const el = formRef.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const first = el.querySelector('input, textarea, select');
+    if (first) first.focus({ preventScroll: true });
+  }, [form?.key, form?.id, form?.quick]); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = useState('dashboard'); // dashboard|targets|records|contracts|perm
   const myRole = perm?.me?.role || 'member';
   const isSuper = myRole === 'super';
@@ -356,7 +366,6 @@ export default function CrmPage() {
     }
     setForm({ key, id: row?.id || '', values, quick });
     setError('');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const submitForm = async (event) => {
@@ -562,7 +571,7 @@ export default function CrmPage() {
   };
 
   const formPanel = form && (
-    <section className="gw-crm-panel" aria-label={`${TAB_LABEL[form.key]} ${form.id ? '수정' : '추가'}`}>
+    <section ref={formRef} className="gw-crm-panel" style={{ scrollMarginTop: 72, outline: '2px solid #0f766e', outlineOffset: -2 }} aria-label={`${TAB_LABEL[form.key]} ${form.id ? '수정' : '추가'}`}>
       <h3>{form.quick ? '빠른 진행 기록' : `${TAB_LABEL[form.key]} ${form.id ? '수정' : '추가'}`}</h3>
       <form onSubmit={submitForm}>
         <div className="gw-crm-form">
@@ -623,6 +632,8 @@ export default function CrmPage() {
           </div>
         </section>
 
+        {formPanel}
+
         {isSuper && (
           <section className="gw-crm-panel" aria-label="담당자 할당">
             <h3>담당자 할당</h3>
@@ -651,8 +662,6 @@ export default function CrmPage() {
             <p className="gw-crm-small">할당된 임직원은 자기 업체만 보고 편집할 수 있습니다.</p>
           </section>
         )}
-
-        {formPanel}
 
         <section className="gw-crm-panel" aria-label="업체 기본정보">
           <h3>기본정보</h3>
