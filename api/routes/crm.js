@@ -405,11 +405,74 @@ export function register(router) {
     };
   });
 
+  const transferProspectItems = async (env, c, items) => {
+    const [schema, existing] = await Promise.all([
+      schemaOf(env, SOURCES.targets),
+      queryAll(env, SOURCES.targets),
+    ]);
+    const titleName = schema.find((f) => f.type === 'title')?.name;
+    const phoneField = schema.find((f) => f.type === 'phone_number') || schema.find((f) => /전화|연락처|휴대/.test(f.name));
+    const seen = new Set(existing.map((r) => dupKeyOf(r.props[titleName], phoneField ? r.props[phoneField.name] : '')));
+    const codeField = schema.find((f) => f.name === '업체코드' && f.editable);
+    let maxCode = existing.reduce((m, r) => {
+      const n = parseInt(String(r.props['업체코드'] || '').replace(/[^0-9]/g, ''), 10);
+      return Number.isFinite(n) ? Math.max(m, n) : m;
+    }, 0);
+    let transferred = 0; let skipped = 0; const failed = []; const transferredIds = {};
+    for (const { id, assigneeUserId } of items) {
+      const prospect = await first(env, 'SELECT * FROM sales_prospects WHERE id=?', id);
+      if (!prospect) { failed.push({ name: id, reason: '조사대상을 찾을 수 없습니다.' }); continue; }
+      if (prospect.status === '업체관리로 넘김') { skipped += 1; continue; }
+      const row = prospectRow(prospect).row;
+      const key = dupKeyOf(row['업체명'], row['전화']);
+      if (seen.has(key)) {
+        skipped += 1;
+        failed.push({ name: row['업체명'], reason: '이미 업체관리에 등록된 업체입니다.' });
+        continue;
+      }
+      try {
+        const code = codeField ? `A-${String(++maxCode).padStart(4, '0')}` : '';
+        const page = await notion(env, '/pages', {
+          method: 'POST',
+          body: { parent: { data_source_id: SOURCES.targets }, properties: toProps(schema, importInput(schema, row, code)) },
+        });
+        const now = nowIso();
+        const ownerId = assigneeUserId || c.user.id;
+        await run(env,
+          `INSERT INTO crm_assignments (company_id, assignee_user_id, updated_at, updated_by) VALUES (?,?,?,?)
+           ON CONFLICT(company_id) DO UPDATE SET assignee_user_id=excluded.assignee_user_id,
+             updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+          page.id, ownerId, now, c.user.id);
+        await run(env,
+          `UPDATE sales_prospects SET status='업체관리로 넘김', company_id=?, transferred_at=?, transferred_by=?, updated_at=? WHERE id=?`,
+          page.id, now, c.user.id, now, id);
+        seen.add(key);
+        transferredIds[id] = page.id;
+        transferred += 1;
+      } catch (problem) {
+        failed.push({ name: row['업체명'], reason: problem?.message || '넘기지 못했습니다.' });
+      }
+    }
+    return { transferred, skipped, failed, transferredIds };
+  };
+
+  const resolveProspectAssignee = (c, rawAssigneeId) => {
+    const assigneeId = String(rawAssigneeId || '').trim();
+    if (!assigneeId) return null;
+    if (!atLeast(c.role, 'admin') && assigneeId !== c.user.id) forbid();
+    const target = c.members.find((m) => m.id === assigneeId);
+    if (!target) fail(404, '담당자를 찾을 수 없습니다.', 'member_not_found');
+    return target;
+  };
+
   // 조사대상 등록: 전 직원 가능. 업체명+전화 중복은 건너뛴다(단건은 오류로 알림).
+  // assigneeUserId 가 함께 넘어오면 등록 즉시 업체관리로 넘기고 해당 담당자를 배정한다.
   router.add('POST', `${P}/prospects`, async (ctx) => {
     const c = await crmContext(ctx);
-    const input = cleanProspectInput(await ctx.body());
+    const body = await ctx.body();
+    const input = cleanProspectInput(body);
     if (!input.name) fail(400, '업체명을 적으세요.', 'name_required');
+    const assignee = resolveProspectAssignee(c, body.assigneeUserId);
     const existing = await all(ctx.env, 'SELECT name, phone FROM sales_prospects');
     if (existing.some((r) => dupKeyOf(r.name, r.phone) === dupKeyOf(input.name, input.phone))) {
       fail(409, '이미 조사대상에 있는 업체입니다(업체명+전화 중복).', 'prospect_dup');
@@ -423,6 +486,16 @@ export function register(router) {
       id, input.name, input.region, input.industry, input.homepage, input.homepage_status,
       input.phone, input.email, input.contact_name, input.service, input.reason, input.source,
       input.checked_date, c.user.id, now, now);
+    if (assignee) {
+      const result = await transferProspectItems(ctx.env, c, [{ id, assigneeUserId: assignee.id }]);
+      const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', id);
+      return {
+        ...prospectRow(saved),
+        transferred: result.transferred > 0,
+        assigneeLabel: assignee.label,
+        transferError: result.failed[0]?.reason || '',
+      };
+    }
     const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', id);
     return prospectRow(saved);
   });
@@ -462,62 +535,24 @@ export function register(router) {
     const body = await ctx.body();
     const ids = [...new Set((Array.isArray(body.ids) ? body.ids : []).map(String))].slice(0, 100);
     if (!ids.length) fail(400, '넘길 업체를 체크해 주세요.', 'transfer_empty');
-    const [schema, existing] = await Promise.all([
-      schemaOf(ctx.env, SOURCES.targets),
-      queryAll(ctx.env, SOURCES.targets),
-    ]);
-    const titleName = schema.find((f) => f.type === 'title')?.name;
-    const phoneField = schema.find((f) => f.type === 'phone_number') || schema.find((f) => /전화|연락처|휴대/.test(f.name));
-    const seen = new Set(existing.map((r) => dupKeyOf(r.props[titleName], phoneField ? r.props[phoneField.name] : '')));
-    const codeField = schema.find((f) => f.name === '업체코드' && f.editable);
-    let maxCode = existing.reduce((m, r) => {
-      const n = parseInt(String(r.props['업체코드'] || '').replace(/[^0-9]/g, ''), 10);
-      return Number.isFinite(n) ? Math.max(m, n) : m;
-    }, 0);
-    let transferred = 0; let skipped = 0; const failed = [];
-    for (const id of ids) {
-      const prospect = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', id);
-      if (!prospect) { failed.push({ name: id, reason: '조사대상을 찾을 수 없습니다.' }); continue; }
-      if (prospect.status === '업체관리로 넘김') { skipped += 1; continue; }
-      const row = prospectRow(prospect).row;
-      const key = dupKeyOf(row['업체명'], row['전화']);
-      if (seen.has(key)) {
-        skipped += 1;
-        failed.push({ name: row['업체명'], reason: '이미 업체관리에 등록된 업체입니다.' });
-        continue;
-      }
-      try {
-        const code = codeField ? `A-${String(++maxCode).padStart(4, '0')}` : '';
-        const page = await notion(ctx.env, '/pages', {
-          method: 'POST',
-          body: { parent: { data_source_id: SOURCES.targets }, properties: toProps(schema, importInput(schema, row, code)) },
-        });
-        const now = nowIso();
-        await run(ctx.env,
-          `INSERT INTO crm_assignments (company_id, assignee_user_id, updated_at, updated_by) VALUES (?,?,?,?)
-           ON CONFLICT(company_id) DO UPDATE SET assignee_user_id=excluded.assignee_user_id,
-             updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
-          page.id, c.user.id, now, c.user.id);
-        await run(ctx.env,
-          `UPDATE sales_prospects SET status='업체관리로 넘김', company_id=?, transferred_at=?, transferred_by=?, updated_at=? WHERE id=?`,
-          page.id, now, c.user.id, now, id);
-        seen.add(key);
-        transferred += 1;
-      } catch (problem) {
-        failed.push({ name: row['업체명'], reason: problem?.message || '넘기지 못했습니다.' });
-      }
-    }
+    const { transferred, skipped, failed } = await transferProspectItems(
+      ctx.env,
+      c,
+      ids.map((id) => ({ id, assigneeUserId: c.user.id })),
+    );
     return { transferred, skipped, failed };
   });
 
   // 조사대상 수정·상태 변경(조사중/제외): 전 직원 가능. 넘긴 업체는 되돌리지 않는다.
+  // assigneeUserId 가 함께 넘어오면 저장 후 즉시 업체관리로 넘기고 해당 담당자를 배정한다.
   router.add('PATCH', `${P}/prospects/:id`, async (ctx) => {
-    await crmContext(ctx);
+    const c = await crmContext(ctx);
     const body = await ctx.body();
     const prospect = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
     if (!prospect) fail(404, '조사대상을 찾을 수 없습니다.', 'prospect_not_found');
     const input = cleanProspectInput({ ...prospectRow(prospect).row, ...body });
     if (!input.name) fail(400, '업체명을 적으세요.', 'name_required');
+    const assignee = resolveProspectAssignee(c, body.assigneeUserId);
     let status = prospect.status;
     if (body.status && body.status !== prospect.status) {
       if (!['조사중', '제외'].includes(body.status) || prospect.status === '업체관리로 넘김') {
@@ -531,6 +566,16 @@ export function register(router) {
       input.name, input.region, input.industry, input.homepage, input.homepage_status, input.phone,
       input.email, input.contact_name, input.service, input.reason, input.source, input.checked_date,
       status, nowIso(), ctx.params.id);
+    if (assignee && prospect.status !== '업체관리로 넘김') {
+      const result = await transferProspectItems(ctx.env, c, [{ id: ctx.params.id, assigneeUserId: assignee.id }]);
+      const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
+      return {
+        ...prospectRow(saved),
+        transferred: result.transferred > 0,
+        assigneeLabel: assignee.label,
+        transferError: result.failed[0]?.reason || '',
+      };
+    }
     const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
     return prospectRow(saved);
   });

@@ -1197,14 +1197,30 @@ export default function CrmPage() {
   };
   const submitProspectForm = async (event) => {
     event.preventDefault();
-    if (!String(prospectForm.values['업체명'] || '').trim()) { setError('업체명을 적으세요.'); return; }
+    const companyName = String(prospectForm.values['업체명'] || '').trim();
+    if (!companyName) { setError('업체명을 적으세요.'); return; }
     setBusy(true); setError('');
     try {
-      if (prospectForm.id) await crmService.updateProspect(prospectForm.id, prospectForm.values);
-      else await crmService.addProspect(prospectForm.values);
-      setNotice(prospectForm.id ? '조사대상을 저장했습니다.' : '조사대상에 등록했습니다.');
-      setProspectForm(null);
-      loadProspects();
+      const payload = {
+        ...prospectForm.values,
+        assigneeUserId: prospectForm.assigneeUserId || '',
+      };
+      const res = prospectForm.id
+        ? await crmService.updateProspect(prospectForm.id, payload)
+        : await crmService.addProspect(payload);
+      if (res?.transferred) {
+        setNotice(`'${companyName}'에 담당자(${res.assigneeLabel || '배정됨'})를 배정하고 업체관리로 넘겼습니다.`);
+        setProspectForm(null);
+        load(); loadProspects();
+      } else if (res?.transferError) {
+        setNotice(`조사대상은 저장했지만 업체관리로 넘기지 못했습니다: ${res.transferError}`);
+        setProspectForm(null);
+        loadProspects();
+      } else {
+        setNotice(prospectForm.id ? '조사대상을 저장했습니다.' : '조사대상에 등록했습니다.');
+        setProspectForm(null);
+        loadProspects();
+      }
     } catch (problem) {
       setError(problem?.message || '조사대상을 저장하지 못했습니다.');
     } finally { setBusy(false); }
@@ -1231,10 +1247,12 @@ export default function CrmPage() {
     } finally { setBusy(false); }
   };
 
+  const assignableMembers = (perm?.members?.length ? perm.members : (perm?.me?.id ? [perm.me] : []));
+
   const prospectsView = (
     <>
       <p className="gw-crm-small" style={{ margin: '0 0 8px' }}>
-        업체관리에 등록하기 전 조사대상 타겟업체 목록입니다. 왼쪽에 체크하고 업체관리로 넘기면 업체관리에 등록되고 담당자는 넘긴 사람으로 정해집니다.
+        업체관리에 등록하기 전 조사대상 타겟업체 목록입니다. 왼쪽에 체크하고 넘기거나, 조사대상 수정에서 영업 담당자를 배정해 저장하면 바로 업체관리로 넘어갑니다.
       </p>
       {prospectForm && (
         <section className="gw-crm-panel" aria-label="조사대상 등록">
@@ -1254,9 +1272,26 @@ export default function CrmPage() {
                   )}
                 </label>
               ))}
+              {assignableMembers.length > 0 && (
+                <label>
+                  영업 담당자 배정 (선택 시 업체관리로 이동)
+                  <select
+                    value={prospectForm.assigneeUserId || ''}
+                    disabled={busy}
+                    onChange={(e) => setProspectForm((f) => ({ ...f, assigneeUserId: e.target.value }))}
+                  >
+                    <option value="">배정 안 함 (조사대상 유지)</option>
+                    {assignableMembers.map((m) => (
+                      <option key={m.id} value={m.id}>{m.label} · {ROLE_LABEL[m.role] || m.role}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="gw-crm-btns">
-              <button type="submit" className="gw-primary-button" disabled={busy}>{prospectForm.id ? '저장' : '조사대상 등록'}</button>
+              <button type="submit" className="gw-primary-button" disabled={busy}>
+                {prospectForm.assigneeUserId ? '저장 후 업체관리로 넘기기' : (prospectForm.id ? '저장' : '조사대상 등록')}
+              </button>
               <button type="button" className="gw-secondary-button" onClick={() => setProspectForm(null)}>취소</button>
             </div>
           </form>
@@ -1268,7 +1303,7 @@ export default function CrmPage() {
           체크한 {checkedOpen.length}곳 업체관리로 넘기기
         </button>
         <button type="button" className="gw-crm-back" style={{ margin: 0 }}
-          onClick={() => setProspectForm({ id: '', values: Object.fromEntries(IMPORT_COLS.map((c) => [c, c === '확인일' ? today : ''])) })}>
+          onClick={() => setProspectForm({ id: '', assigneeUserId: '', values: Object.fromEntries(IMPORT_COLS.map((c) => [c, c === '확인일' ? today : ''])) })}>
           + 조사대상 등록
         </button>
         <button type="button" className="gw-crm-back" style={{ margin: 0 }}
@@ -1348,7 +1383,7 @@ export default function CrmPage() {
                       )}
                       {r.status !== '업체관리로 넘김' && (
                         <button type="button" disabled={busy}
-                          onClick={() => setProspectForm({ id: r.id, values: { ...r.row } })}>수정</button>
+                          onClick={() => setProspectForm({ id: r.id, assigneeUserId: '', values: { ...r.row } })}>수정</button>
                       )}
                       {r.status === '조사중' && (
                         <button type="button" disabled={busy} onClick={() => setProspectStatusOf(r, '제외')}>제외</button>
