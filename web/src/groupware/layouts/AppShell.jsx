@@ -177,7 +177,7 @@ function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0, letter = 0 }) {
                   </Link>
                 );
               })}
-              <Link to="/crm" aria-label="영업 CRM"><CommIcon kind="crm" />CRM</Link>
+              <Link to="/crm" aria-label="영업관리"><CommIcon kind="crm" />영업관리</Link>
             </div>
             <ul className="gw-mnav-list">
               {items.map((item) => {
@@ -390,7 +390,7 @@ function CommIcon({ kind }) {
 function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
   const location = useLocation();
   return (
-    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·그룹톡·사내레터·CRM 바로가기' : '이메일·그룹톡·사내레터 바로가기'}>
+    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·그룹톡·사내레터·영업관리 바로가기' : '이메일·그룹톡·사내레터 바로가기'}>
       {COMM_ITEMS.map(([to, kind, label]) => {
         const n = kind === 'mail' ? webmail : kind === 'letter' ? letter : talk;
         const what = kind === 'mail' ? '메일' : kind === 'letter' ? '레터' : '메시지';
@@ -403,11 +403,11 @@ function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
           </Link>
         );
       })}
-      {/* 휴대폰 상단은 자리가 좁어 CRM 은 메뉴와 대시보드 바로가기에만 둔다 */}
+      {/* 휴대폰 상단은 자리가 좁어 영업관리는 메뉴와 대시보드 바로가기에만 둔다 */}
       {where === 'desk' && (
-        <Link to="/crm" className="gw-topcomm-crm" title="영업 CRM" aria-label="영업 CRM">
+        <Link to="/crm" className="gw-topcomm-crm" title="영업관리" aria-label="영업관리">
           <CommIcon kind="crm" />
-          <span className="gw-topcomm-label">CRM</span>
+          <span className="gw-topcomm-label">영업관리</span>
         </Link>
       )}
     </nav>

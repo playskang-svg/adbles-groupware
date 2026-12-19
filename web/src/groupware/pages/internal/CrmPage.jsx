@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { crmService } from '../../services/crmService.js';
 
-// 영업 CRM(노션 연동): 업체 카드 리스트 -> 업체 페이지 구조. 모바일 우선.
+// 영업관리(노션 연동 + 조사대상): 조사대상 체크 -> 업체관리로 넘기기, 업체 카드 -> 업체 페이지. 모바일 우선.
 const TABS = [
   ['targets', '업체관리'],
   ['records', '진행 기록'],
@@ -300,6 +300,21 @@ button.gw-crm-bar-row{cursor:pointer}
 .gw-crm-import th{background:#f8fafc}
 .gw-crm-import tr.is-dup td{color:#b45309;background:#fffbeb}
 .gw-crm-import tr.is-bad td{color:#b91c1c;background:#fff1f2}
+.gw-sales-prospects{border:1px solid #d9dee6;border-radius:12px;background:#fff;overflow-x:auto}
+.gw-sales-prospects table{border-collapse:collapse;width:100%;min-width:860px;font-size:13px}
+.gw-sales-prospects th,.gw-sales-prospects td{border-bottom:1px solid #eef2f7;padding:8px;text-align:left;vertical-align:top}
+.gw-sales-prospects th{background:#f8fafc;white-space:nowrap;font-size:12px;color:#475569}
+.gw-sales-prospects td:first-child,.gw-sales-prospects th:first-child{width:38px;text-align:center}
+.gw-sales-prospects input[type=checkbox]{width:18px;height:18px;cursor:pointer}
+.gw-sales-prospects tr.is-done td{color:#94a3b8;background:#f8fafc}
+.gw-sales-prospects tr.is-excluded td{color:#94a3b8}
+.gw-sales-name{font-weight:800;white-space:nowrap}
+.gw-sales-sub{color:#64748b;font-size:12px;margin-top:2px;max-width:320px}
+.gw-sales-status{display:inline-block;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;white-space:nowrap;background:#e0f2fe;color:#075985}
+.gw-sales-status.is-done{background:#dcfce7;color:#166534}
+.gw-sales-status.is-excluded{background:#e2e8f0;color:#64748b}
+.gw-sales-rowbtns{display:flex;gap:5px;flex-wrap:wrap}
+.gw-sales-rowbtns button{min-height:30px;padding:4px 10px;border:1px solid #c9d1dd;border-radius:8px;background:#fff;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 @media (max-width:980px){.gw-crm-charts{grid-template-columns:1fr 1fr}}
 @media (max-width:640px){
   .gw-crm-dash{grid-template-columns:repeat(3,1fr)}
@@ -328,6 +343,12 @@ export default function CrmPage() {
   const [sort, setSort] = useState('due');
   const [perm, setPerm] = useState(null);
   const [importRows, setImportRows] = useState(null); // [{row,include,dup,error}]
+  const [importDest, setImportDest] = useState('targets'); // targets|prospects
+  const [prospects, setProspects] = useState(null); // 조사대상 목록
+  const [prospectChecked, setProspectChecked] = useState(() => new Set());
+  const [prospectSearch, setProspectSearch] = useState('');
+  const [prospectStatus, setProspectStatus] = useState('');
+  const [prospectForm, setProspectForm] = useState(null); // {id, values}
   const importFileRef = useRef(null); // {me:{loginId,label,role}, members:[...]}
   const formRef = useRef(null);
   // 입력 폼이 열리면 폼 위치로 스크롤하고 첫 입력칸에 포커스한다(아래쪽에 열려 안 보이는 문제 방지).
@@ -351,10 +372,15 @@ export default function CrmPage() {
       .then((entries) => setData(Object.fromEntries(entries)))
       .catch((problem) => {
         setData({ targets: { rows: [], schema: [] }, records: { rows: [], schema: [] }, contracts: { rows: [], schema: [] } });
-        setError(problem?.message || 'CRM 데이터를 불러오지 못했습니다.');
+        setError(problem?.message || '영업관리 데이터를 불러오지 못했습니다.');
       });
   }, []);
-  useEffect(() => { load(); }, [load]);
+  const loadProspects = useCallback(() => {
+    crmService.prospects()
+      .then((d) => setProspects(d.rows || []))
+      .catch((problem) => { setProspects([]); setError(problem?.message || '조사대상을 불러오지 못했습니다.'); });
+  }, []);
+  useEffect(() => { load(); loadProspects(); }, [load, loadProspects]);
   useEffect(() => { crmService.me().then(setPerm).catch(() => setPerm(null)); }, []);
 
   // 업체 페이지를 브라우저 히스토리에 쌓아 뒤로가기=목록, 앞으로가기=업체 페이지 복원이 되게 한다.
@@ -612,7 +638,7 @@ export default function CrmPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `crm-${tab}-${today}.csv`;
+    a.download = `영업관리-${tab}-${today}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -644,7 +670,9 @@ export default function CrmPage() {
       }
       const rows = tableToImportRows(table);
       if (!rows.length) { setError('읽을 행이 없습니다. 양식 열을 확인해 주세요.'); return; }
-      const seen = new Set(targets.map((r) => `${norm(companyName(r))}|${phoneOf(r).replace(/[^0-9]/g, '')}`));
+      const seen = importDest === 'prospects'
+        ? new Set(prospectList.map((r) => `${norm(r.row['업체명'])}|${String(r.row['전화'] || '').replace(/[^0-9]/g, '')}`))
+        : new Set(targets.map((r) => `${norm(companyName(r))}|${phoneOf(r).replace(/[^0-9]/g, '')}`));
       const batchSeen = new Set();
       setImportRows(rows.map((row) => {
         const key = `${norm(row['업체명'])}|${row['전화'].replace(/[^0-9]/g, '')}`;
@@ -663,12 +691,14 @@ export default function CrmPage() {
     if (!selected.length) { setError('등록할 행을 선택해 주세요.'); return; }
     setBusy(true); setError('');
     try {
-      const result = await crmService.importTargets(selected.map((r) => r.row));
+      const result = importDest === 'prospects'
+        ? await crmService.importProspects(selected.map((r) => r.row))
+        : await crmService.importTargets(selected.map((r) => r.row));
       const failText = result.failed?.length
         ? ` 실패 ${result.failed.length}건(${result.failed.map((f) => `${f.name}: ${f.reason}`).join(' / ')})` : '';
       setNotice(`업로드 등록 ${result.created}건, 중복 건너뜀 ${result.skipped}건.${failText}`);
       setImportRows(null);
-      load();
+      load(); loadProspects();
     } catch (problem) {
       setError(problem?.message || '업로드 등록하지 못했습니다.');
     } finally { setBusy(false); }
@@ -676,7 +706,7 @@ export default function CrmPage() {
 
   const importPanel = importRows && (
     <section className="gw-crm-panel" aria-label="업로드 미리보기">
-      <h3>업로드 미리보기 {importRows.length}행</h3>
+      <h3>{importDest === 'prospects' ? '조사대상' : '업체관리'} 업로드 미리보기 {importRows.length}행</h3>
       <p className="gw-crm-small">중복(업체명+전화)과 업체명 없는 행은 기본으로 건너뜁니다. 등록할 행만 체크하세요.</p>
       <div className="gw-crm-import">
         <table>
@@ -925,7 +955,7 @@ export default function CrmPage() {
     </button>
   );
   const goTargets = (due) => { setTab('targets'); setView('targets'); closeDetail(); setDueFilter(due); };
-  const goView = (v) => { closeDetail(); setForm(null); setView(v); if (v !== 'dashboard' && v !== 'perm') setTab(v); };
+  const goView = (v) => { closeDetail(); setForm(null); setView(v); if (!['dashboard', 'perm', 'prospects'].includes(v)) setTab(v); };
 
   // ---- 차트 계산 (권한 범위 안 데이터만 사용) ----
   const targetAmt = amountField('targets');
@@ -1127,12 +1157,217 @@ export default function CrmPage() {
           </div>
         ))}
       </div>
-      <p className="gw-crm-small">기본값은 임직원입니다. 임직원은 자기에게 할당된 업체만 보고 편집합니다. 미할당 업체는 관리자 이상만 봅니다.</p>
+      <p className="gw-crm-small">기본값은 임직원입니다. 업체 등록과 조사대상 등록·넘기기는 로그인한 전 직원이 할 수 있습니다. 임직원은 자기에게 할당된 업체만 보고 편집합니다.</p>
     </section>
+  );
+
+
+  // ---- 조사대상 ----
+  const prospectList = prospects || [];
+  const prospectOpen = prospectList.filter((r) => r.status === '조사중');
+  const filteredProspects = prospectList.filter((r) => {
+    if (prospectStatus && r.status !== prospectStatus) return false;
+    const q = norm(prospectSearch);
+    if (!q) return true;
+    return norm(Object.values(r.row).join(' ') + ` ${r.createdByLabel || ''}`).includes(q);
+  });
+  const toggleProspect = (id, on) => setProspectChecked((prev) => {
+    const next = new Set(prev);
+    if (on) next.add(id); else next.delete(id);
+    return next;
+  });
+  const checkedOpen = filteredProspects.filter((r) => r.status === '조사중' && prospectChecked.has(r.id));
+  const transferChecked = async () => {
+    if (!checkedOpen.length) { setError('업체관리로 넘길 업체를 왼쪽에서 체크해 주세요.'); return; }
+    if (!window.confirm(`체크한 ${checkedOpen.length}곳을 업체관리로 넘길까요?`)) return;
+    setBusy(true); setError('');
+    try {
+      const result = await crmService.transferProspects(checkedOpen.map((r) => r.id));
+      const failText = result.failed?.length
+        ? ` 못 넘긴 ${result.failed.length}건(${result.failed.map((f) => `${f.name}: ${f.reason}`).join(' / ')})` : '';
+      setNotice(`업체관리로 ${result.transferred}곳 넘겼습니다.${result.skipped ? ` 건너뜀 ${result.skipped}건.` : ''}${failText}`);
+      setProspectChecked(new Set());
+      load(); loadProspects();
+    } catch (problem) {
+      setError(problem?.message || '업체관리로 넘기지 못했습니다.');
+    } finally { setBusy(false); }
+  };
+  const submitProspectForm = async (event) => {
+    event.preventDefault();
+    if (!String(prospectForm.values['업체명'] || '').trim()) { setError('업체명을 적으세요.'); return; }
+    setBusy(true); setError('');
+    try {
+      if (prospectForm.id) await crmService.updateProspect(prospectForm.id, prospectForm.values);
+      else await crmService.addProspect(prospectForm.values);
+      setNotice(prospectForm.id ? '조사대상을 저장했습니다.' : '조사대상에 등록했습니다.');
+      setProspectForm(null);
+      loadProspects();
+    } catch (problem) {
+      setError(problem?.message || '조사대상을 저장하지 못했습니다.');
+    } finally { setBusy(false); }
+  };
+  const setProspectStatusOf = async (row, status) => {
+    setBusy(true); setError('');
+    try {
+      await crmService.updateProspect(row.id, { ...row.row, status });
+      setNotice(status === '제외' ? '조사대상에서 제외했습니다.' : '다시 조사중으로 바꿨습니다.');
+      loadProspects();
+    } catch (problem) {
+      setError(problem?.message || '상태를 바꾸지 못했습니다.');
+    } finally { setBusy(false); }
+  };
+  const removeProspect = async (row) => {
+    if (!window.confirm(`'${row.row['업체명']}' 조사대상을 삭제할까요?`)) return;
+    setBusy(true); setError('');
+    try {
+      await crmService.removeProspect(row.id);
+      setNotice('조사대상을 삭제했습니다.');
+      loadProspects();
+    } catch (problem) {
+      setError(problem?.message || '삭제하지 못했습니다.');
+    } finally { setBusy(false); }
+  };
+
+  const prospectsView = (
+    <>
+      <p className="gw-crm-small" style={{ margin: '0 0 8px' }}>
+        업체관리에 등록하기 전 조사대상 타겟업체 목록입니다. 왼쪽에 체크하고 업체관리로 넘기면 업체관리에 등록되고 담당자는 넘긴 사람으로 정해집니다.
+      </p>
+      {prospectForm && (
+        <section className="gw-crm-panel" aria-label="조사대상 등록">
+          <h3>조사대상 {prospectForm.id ? '수정' : '등록'}</h3>
+          <form onSubmit={submitProspectForm}>
+            <div className="gw-crm-form">
+              {IMPORT_COLS.map((col) => (
+                <label key={col} className={['근거', '출처'].includes(col) ? 'wide' : undefined}>
+                  {col}{col === '업체명' ? ' *' : ''}
+                  {['근거', '출처', '홈페이지 상태'].includes(col) ? (
+                    <textarea rows={2} value={prospectForm.values[col] || ''} placeholder={col}
+                      onChange={(e) => setProspectForm((f) => ({ ...f, values: { ...f.values, [col]: e.target.value } }))} />
+                  ) : (
+                    <input type={col === '확인일' ? 'date' : col === '이메일' ? 'email' : col === '전화' ? 'tel' : 'text'}
+                      value={prospectForm.values[col] || ''} placeholder={col}
+                      onChange={(e) => setProspectForm((f) => ({ ...f, values: { ...f.values, [col]: e.target.value } }))} />
+                  )}
+                </label>
+              ))}
+            </div>
+            <div className="gw-crm-btns">
+              <button type="submit" className="gw-primary-button" disabled={busy}>{prospectForm.id ? '저장' : '조사대상 등록'}</button>
+              <button type="button" className="gw-secondary-button" onClick={() => setProspectForm(null)}>취소</button>
+            </div>
+          </form>
+        </section>
+      )}
+      {importDest === 'prospects' && importPanel}
+      <div className="gw-crm-tools">
+        <button type="button" className="gw-crm-new" disabled={busy} onClick={transferChecked}>
+          체크한 {checkedOpen.length}곳 업체관리로 넘기기
+        </button>
+        <button type="button" className="gw-crm-back" style={{ margin: 0 }}
+          onClick={() => setProspectForm({ id: '', values: Object.fromEntries(IMPORT_COLS.map((c) => [c, c === '확인일' ? today : ''])) })}>
+          + 조사대상 등록
+        </button>
+        <button type="button" className="gw-crm-back" style={{ margin: 0 }}
+          onClick={() => { setImportDest('prospects'); importFileRef.current?.click(); }}>CSV·엑셀 업로드</button>
+        <button type="button" className="gw-crm-back" style={{ margin: 0 }} onClick={downloadTemplate}>양식 다운로드</button>
+        <input type="search" value={prospectSearch} onChange={(e) => setProspectSearch(e.target.value)}
+          placeholder="업체명·지역·업종·전화 검색" aria-label="조사대상 검색" />
+        <select value={prospectStatus} onChange={(e) => setProspectStatus(e.target.value)} aria-label="조사대상 상태 필터">
+          <option value="">상태 전체</option>
+          <option value="조사중">조사중</option>
+          <option value="업체관리로 넘김">업체관리로 넘김</option>
+          <option value="제외">제외</option>
+        </select>
+        <span className="gw-crm-small">조사중 {prospectOpen.length}곳 · 전체 {prospectList.length}곳</span>
+      </div>
+      {!prospects && <div className="gw-crm-empty">불러오는 중…</div>}
+      {prospects && filteredProspects.length === 0 && (
+        <div className="gw-crm-empty">조사대상이 없습니다. 등록하거나 CSV·엑셀로 올려 주세요.</div>
+      )}
+      {filteredProspects.length > 0 && (
+        <div className="gw-sales-prospects">
+          <table>
+            <thead>
+              <tr>
+                <th>
+                  <input type="checkbox" aria-label="조사중 업체 모두 체크"
+                    checked={filteredProspects.some((r) => r.status === '조사중')
+                      && filteredProspects.filter((r) => r.status === '조사중').every((r) => prospectChecked.has(r.id))}
+                    onChange={(e) => setProspectChecked((prev) => {
+                      const next = new Set(prev);
+                      for (const r of filteredProspects.filter((x) => x.status === '조사중')) {
+                        if (e.target.checked) next.add(r.id); else next.delete(r.id);
+                      }
+                      return next;
+                    })} />
+                </th>
+                <th>업체명</th><th>지역 · 업종</th><th>홈페이지</th><th>전화</th>
+                <th>제안 서비스 · 근거</th><th>상태</th><th>관리</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredProspects.map((r) => (
+                <tr key={r.id} className={r.status === '업체관리로 넘김' ? 'is-done' : r.status === '제외' ? 'is-excluded' : ''}>
+                  <td>
+                    <input type="checkbox" disabled={r.status !== '조사중'}
+                      checked={prospectChecked.has(r.id)}
+                      onChange={(e) => toggleProspect(r.id, e.target.checked)}
+                      aria-label={`${r.row['업체명']} 업체관리로 넘기기 체크`} />
+                  </td>
+                  <td>
+                    <span className="gw-sales-name">{r.row['업체명']}</span>
+                    {r.row['담당자'] && <div className="gw-sales-sub">담당자 {r.row['담당자']}</div>}
+                    {r.createdByLabel && <div className="gw-sales-sub">등록 {r.createdByLabel}</div>}
+                  </td>
+                  <td>{[r.row['지역'], r.row['업종']].filter(Boolean).join(' · ') || '-'}</td>
+                  <td>
+                    {r.row['홈페이지'] && r.row['홈페이지'] !== '없음'
+                      ? <a href={r.row['홈페이지'].startsWith('http') ? r.row['홈페이지'] : `https://${r.row['홈페이지']}`} target="_blank" rel="noreferrer">{r.row['홈페이지']}</a>
+                      : (r.row['홈페이지'] || '-')}
+                    {r.row['홈페이지 상태'] && <div className="gw-sales-sub">{r.row['홈페이지 상태']}</div>}
+                  </td>
+                  <td>{r.row['전화'] || '-'}{r.row['이메일'] && <div className="gw-sales-sub">{r.row['이메일']}</div>}</td>
+                  <td>
+                    {r.row['제안 서비스'] || '-'}
+                    {r.row['근거'] && <div className="gw-sales-sub">{oneLine(r.row['근거'])}</div>}
+                    {(r.row['출처'] || r.row['확인일']) && (
+                      <div className="gw-sales-sub">{[r.row['출처'], r.row['확인일']].filter(Boolean).join(' · ')}</div>
+                    )}
+                  </td>
+                  <td>
+                    <span className={`gw-sales-status${r.status === '업체관리로 넘김' ? ' is-done' : r.status === '제외' ? ' is-excluded' : ''}`}>{r.status}</span>
+                  </td>
+                  <td>
+                    <div className="gw-sales-rowbtns">
+                      {r.status === '업체관리로 넘김' && r.companyId && companyById[r.companyId] && (
+                        <button type="button" onClick={() => openDetail(r.companyId)}>업체 보기</button>
+                      )}
+                      {r.status !== '업체관리로 넘김' && (
+                        <button type="button" disabled={busy}
+                          onClick={() => setProspectForm({ id: r.id, values: { ...r.row } })}>수정</button>
+                      )}
+                      {r.status === '조사중' && (
+                        <button type="button" disabled={busy} onClick={() => setProspectStatusOf(r, '제외')}>제외</button>
+                      )}
+                      {r.status === '제외' && (
+                        <button type="button" disabled={busy} onClick={() => setProspectStatusOf(r, '조사중')}>조사중으로</button>
+                      )}
+                      <button type="button" disabled={busy} onClick={() => removeProspect(r)}>삭제</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 
   const menuItems = [
     ['dashboard', '대시보드'],
+    ['prospects', `조사대상 ${prospectOpen.length}`],
     ['targets', `업체관리 ${targets.length}`],
     ['records', `진행 기록 ${rowsOf('records').length}`],
     ['contracts', `계약 ${rowsOf('contracts').length}`],
@@ -1143,21 +1378,22 @@ export default function CrmPage() {
     <div className="gw-page gw-crm-page">
       <style>{CRM_CSS}</style>
       <div className="gw-crm-head">
-        <h1>영업 CRM</h1>
+        <h1>영업관리</h1>
         <span>노션 연동{perm?.me && <> · {perm.me.label} ({ROLE_LABEL[myRole]})</>}</span>
       </div>
-      <nav className="gw-crm-menu" aria-label="CRM 메뉴">
+      <nav className="gw-crm-menu" aria-label="영업관리 메뉴">
         {menuItems.map(([key, label]) => (
           <button key={key} type="button" className={!detail && view === key ? 'is-on' : ''} onClick={() => goView(key)}>{label}</button>
         ))}
-        <button type="button" className="is-side" onClick={load}>새로고침</button>
+        <button type="button" className="is-side" onClick={() => { load(); loadProspects(); }}>새로고침</button>
         <button type="button" className="is-side" onClick={exportCsv}>CSV</button>
       </nav>
 
+      <input ref={importFileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={onImportFile} aria-label="업체 업로드 파일" />
       {notice && <div className="gw-notice" role="status">{notice}</div>}
       {error && <div className="gw-notice gw-notice--warning" role="alert">{error}</div>}
 
-      {detail ? renderDetail() : view === 'perm' ? permPanel : view === 'dashboard' ? (
+      {detail ? renderDetail() : view === 'perm' ? permPanel : view === 'prospects' ? prospectsView : view === 'dashboard' ? (
         data ? dashboard : <div className="gw-crm-empty">불러오는 중…</div>
       ) : (
         <>
@@ -1179,19 +1415,18 @@ export default function CrmPage() {
           )}
 
           {formPanel}
-          {tab === 'targets' && importPanel}
+          {tab === 'targets' && importDest === 'targets' && importPanel}
 
           <div className="gw-crm-tools">
-            {(tab === 'targets' ? isSuper : canEdit) && (
+            {(tab === 'targets' || canEdit) && (
               <button type="button" className="gw-crm-new" onClick={() => openForm(tab)}>
                 {tab === 'targets' ? '+ 새 업체' : tab === 'records' ? '+ 새 진행 기록' : '+ 새 계약'}
               </button>
             )}
-            {tab === 'targets' && isSuper && (
+            {tab === 'targets' && (
               <>
-                <button type="button" className="gw-crm-back" style={{ margin: 0 }} onClick={() => importFileRef.current?.click()}>CSV·엑셀 업로드</button>
+                <button type="button" className="gw-crm-back" style={{ margin: 0 }} onClick={() => { setImportDest('targets'); importFileRef.current?.click(); }}>CSV·엑셀 업로드</button>
                 <button type="button" className="gw-crm-back" style={{ margin: 0 }} onClick={downloadTemplate}>양식 다운로드</button>
-                <input ref={importFileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={onImportFile} aria-label="업체 업로드 파일" />
               </>
             )}
             <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="업체코드·업체명·담당자·연락처 검색" aria-label="검색" />
