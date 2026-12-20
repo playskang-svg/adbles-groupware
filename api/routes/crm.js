@@ -8,6 +8,7 @@ import { all, first, run, nowIso, uuid } from '../lib/db.js';
 const NOTION_VERSION = '2025-09-03';
 // 노션 '애드블스 영업 CRM' 페이지 아래 데이터베이스 3개의 data source id.
 const SOURCES = {
+  prospects: '43c8b83c-8fff-813e-b089-000b1d3b4c9d', // 조사대상 (업체관리와 관계형 연결)
   targets: '6950afbb-bca0-42eb-8d4d-41a3df16e7e8', // 업체 등록(영업 타겟)
   records: 'c2b7c996-9b2a-4e81-a584-40d1995edb0d', // 진행 기록
   contracts: '63fc6d79-fb1e-459a-873e-ef1f69415258', // 계약 관리
@@ -371,6 +372,70 @@ const cleanProspectInput = (body) => {
   return out;
 };
 
+// ---- 조사대상 노션 저장 ----
+// 조사대상은 노션 '0. 조사대상' 데이터베이스에 저장하고, 넘길 때 업체관리와 관계형으로 연결한다.
+// 기존 D1 자료는 처음 조회할 때 노션으로 자동 이전한다(중복 제외).
+const prospectNotionRow = (row) => ({
+  id: row.id,
+  status: row.props['상태'] || '조사중',
+  companyId: (row.relations?.['업체관리'] || [])[0] || '',
+  createdBy: row.props['등록자ID'] || '',
+  createdAt: row.created || '',
+  transferredAt: row.props['넘긴일시'] || '',
+  createdByLabel: row.props['등록자'] || '',
+  row: Object.fromEntries(Object.keys(PROSPECT_FIELDS).map((col) => [col, row.props[col] || ''])),
+});
+const prospectProps = (input, extra = {}) => {
+  const row = Object.fromEntries(Object.entries(PROSPECT_FIELDS).map(([col, key]) => [col, input[key] || '']));
+  const props = {
+    '업체명': { title: textValue(row['업체명'], 200) },
+    '상태': { select: { name: extra.status || '조사중' } },
+  };
+  for (const col of ['지역','업종','홈페이지 상태','담당자','제안 서비스','근거','출처']) {
+    props[col] = { rich_text: row[col] ? textValue(row[col], 2000) : [] };
+  }
+  for (const col of ['홈페이지','블로그 주소']) {
+    const v = row[col]; props[col] = { url: v ? (v.startsWith('http') ? v : `https://${v}`) : null };
+  }
+  props['블로그 유/무'] = { select: row['블로그 유/무'] ? { name: row['블로그 유/무'] } : null };
+  props['전화'] = { phone_number: row['전화'] || null };
+  props['휴대폰'] = { phone_number: row['휴대폰'] || null };
+  props['이메일'] = { email: row['이메일'] || null };
+  props['제안 상품'] = { multi_select: row['제안 상품'] ? row['제안 상품'].split(',').map((v)=>v.trim()).filter(Boolean).map((name)=>({name})) : [] };
+  props['확인일'] = { date: /^\d{4}-\d{2}-\d{2}/.test(row['확인일']) ? { start: row['확인일'].slice(0,10) } : null };
+  if (extra.createdByLabel !== undefined) props['등록자'] = { rich_text: extra.createdByLabel ? textValue(extra.createdByLabel,200) : [] };
+  if (extra.createdBy !== undefined) props['등록자ID'] = { rich_text: extra.createdBy ? textValue(extra.createdBy,200) : [] };
+  if (extra.transferredAt !== undefined) props['넘긴일시'] = { rich_text: extra.transferredAt ? textValue(extra.transferredAt,200) : [] };
+  if (extra.companyId) props['업체관리'] = { relation: [{ id: extra.companyId }] };
+  return props;
+};
+async function listProspects(env, c) {
+  let rows = (await queryAll(env, SOURCES.prospects)).map(prospectNotionRow);
+  // D1 기존 자료 자동 이전
+  try {
+    const legacy = await all(env, 'SELECT * FROM sales_prospects ORDER BY created_at');
+    const seen = new Set(rows.map((r) => dupKeyOf(r.row['업체명'], r.row['전화'])));
+    for (const old of legacy) {
+      const oldRow = prospectRow(old);
+      const key = dupKeyOf(oldRow.row['업체명'], oldRow.row['전화']);
+      if (seen.has(key)) continue;
+      const input = cleanProspectInput(oldRow.row);
+      const page = await notion(env, '/pages', { method: 'POST', body: {
+        parent: { data_source_id: SOURCES.prospects },
+        properties: prospectProps(input, { status: old.status || '조사중', createdBy: old.created_by || '',
+          createdByLabel: c?.members.find((m)=>m.id===old.created_by)?.label || '',
+          transferredAt: old.transferred_at || '', companyId: old.company_id || '' }),
+      }});
+      rows.push(prospectNotionRow(toRow(page))); seen.add(key);
+    }
+  } catch (e) { if (e?.status) throw e; }
+  return rows.sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+async function getProspect(env, id) {
+  const page = await notion(env, `/pages/${encodeURIComponent(id)}`);
+  return prospectNotionRow(toRow(page));
+}
+
 export function register(router) {
   const P = '/api/gw/crm';
 
@@ -429,12 +494,7 @@ export function register(router) {
   // 조사대상 목록: 로그인한 전 직원 조회 가능.
   router.add('GET', `${P}/prospects`, async (ctx) => {
     const c = await crmContext(ctx);
-    const rows = await all(ctx.env, 'SELECT * FROM sales_prospects ORDER BY created_at DESC, name');
-    const labelOf = (uid) => c.members.find((m) => m.id === uid)?.label || '';
-    return {
-      rows: rows.map((r) => ({ ...prospectRow(r), createdByLabel: labelOf(r.created_by) })),
-      statuses: PROSPECT_STATUSES,
-    };
+    return { rows: await listProspects(ctx.env, c), statuses: PROSPECT_STATUSES };
   });
 
   const transferProspectItems = async (env, c, items) => {
@@ -452,10 +512,10 @@ export function register(router) {
     }, 0);
     let transferred = 0; let skipped = 0; const failed = []; const transferredIds = {};
     for (const { id, assigneeUserId } of items) {
-      const prospect = await first(env, 'SELECT * FROM sales_prospects WHERE id=?', id);
+      let prospect; try { prospect = await getProspect(env, id); } catch { prospect = null; }
       if (!prospect) { failed.push({ name: id, reason: '조사대상을 찾을 수 없습니다.' }); continue; }
       if (prospect.status === '업체관리로 넘김') { skipped += 1; continue; }
-      const row = prospectRow(prospect).row;
+      const row = prospect.row;
       const key = dupKeyOf(row['업체명'], row['전화']);
       if (seen.has(key)) {
         skipped += 1;
@@ -475,9 +535,11 @@ export function register(router) {
            ON CONFLICT(company_id) DO UPDATE SET assignee_user_id=excluded.assignee_user_id,
              updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
           page.id, ownerId, now, c.user.id);
-        await run(env,
-          `UPDATE sales_prospects SET status='업체관리로 넘김', company_id=?, transferred_at=?, transferred_by=?, updated_at=? WHERE id=?`,
-          page.id, now, c.user.id, now, id);
+        await notion(env, `/pages/${encodeURIComponent(id)}`, { method: 'PATCH', body: { properties: {
+          '상태': { select: { name: '업체관리로 넘김' } },
+          '업체관리': { relation: [{ id: page.id }] },
+          '넘긴일시': { rich_text: textValue(now, 200) },
+        } } });
         seen.add(key);
         transferredIds[id] = page.id;
         transferred += 1;
@@ -505,33 +567,26 @@ export function register(router) {
     const input = cleanProspectInput(body);
     if (!input.name) fail(400, '업체명을 적으세요.', 'name_required');
     const assignee = resolveProspectAssignee(c, body.assigneeUserId);
-    const existing = await all(ctx.env, 'SELECT name, phone FROM sales_prospects');
-    if (existing.some((r) => dupKeyOf(r.name, r.phone) === dupKeyOf(input.name, input.phone))) {
+    const existing = await listProspects(ctx.env, c);
+    if (existing.some((r) => dupKeyOf(r.row['업체명'], r.row['전화']) === dupKeyOf(input.name, input.phone))) {
       fail(409, '이미 조사대상에 있는 업체입니다(업체명+전화 중복).', 'prospect_dup');
     }
-    const id = uuid();
-    const now = nowIso();
-    await run(ctx.env,
-      `INSERT INTO sales_prospects (id, name, region, industry, homepage, homepage_status, blog_status,
-         blog_url, phone, mobile_phone, email, contact_name, suggested_products, service, reason,
-         source, checked_date, status, created_by, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'조사중',?,?,?)`,
-      id, input.name, input.region, input.industry, input.homepage, input.homepage_status,
-      input.blog_status, input.blog_url, input.phone, input.mobile_phone, input.email,
-      input.contact_name, input.suggested_products, input.service, input.reason, input.source,
-      input.checked_date, c.user.id, now, now);
+    const created = await notion(ctx.env, '/pages', { method: 'POST', body: {
+      parent: { data_source_id: SOURCES.prospects },
+      properties: prospectProps(input, { createdBy: c.user.id, createdByLabel: c.me.label }),
+    }});
+    const id = created.id;
     if (assignee) {
       const result = await transferProspectItems(ctx.env, c, [{ id, assigneeUserId: assignee.id }]);
-      const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', id);
+      const saved = await getProspect(ctx.env, id);
       return {
-        ...prospectRow(saved),
+        ...saved,
         transferred: result.transferred > 0,
         assigneeLabel: assignee.label,
         transferError: result.failed[0]?.reason || '',
       };
     }
-    const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', id);
-    return prospectRow(saved);
+    return getProspect(ctx.env, id);
   });
 
   // 조사대상 CSV·엑셀 일괄 등록: 전 직원 가능.
@@ -540,24 +595,18 @@ export function register(router) {
     const body = await ctx.body();
     const rows = Array.isArray(body.rows) ? body.rows.slice(0, 200) : [];
     if (!rows.length) fail(400, '등록할 행이 없습니다.', 'import_empty');
-    const existing = await all(ctx.env, 'SELECT name, phone FROM sales_prospects');
-    const seen = new Set(existing.map((r) => dupKeyOf(r.name, r.phone)));
+    const existing = await listProspects(ctx.env, c);
+    const seen = new Set(existing.map((r) => dupKeyOf(r.row['업체명'], r.row['전화'])));
     let created = 0; let skipped = 0; const failed = [];
     for (const raw of rows) {
       const input = cleanProspectInput(raw);
       if (!input.name) { failed.push({ name: '(업체명 없음)', reason: '업체명이 비어 있습니다.' }); continue; }
       const key = dupKeyOf(input.name, input.phone);
       if (seen.has(key)) { skipped += 1; continue; }
-      const now = nowIso();
-      await run(ctx.env,
-        `INSERT INTO sales_prospects (id, name, region, industry, homepage, homepage_status, blog_status,
-           blog_url, phone, mobile_phone, email, contact_name, suggested_products, service, reason,
-           source, checked_date, status, created_by, created_at, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'조사중',?,?,?)`,
-        uuid(), input.name, input.region, input.industry, input.homepage, input.homepage_status,
-        input.blog_status, input.blog_url, input.phone, input.mobile_phone, input.email,
-        input.contact_name, input.suggested_products, input.service, input.reason, input.source,
-        input.checked_date, c.user.id, now, now);
+      await notion(ctx.env, '/pages', { method: 'POST', body: {
+        parent: { data_source_id: SOURCES.prospects },
+        properties: prospectProps(input, { createdBy: c.user.id, createdByLabel: c.me.label }),
+      }});
       seen.add(key);
       created += 1;
     }
@@ -584,9 +633,9 @@ export function register(router) {
   router.add('PATCH', `${P}/prospects/:id`, async (ctx) => {
     const c = await crmContext(ctx);
     const body = await ctx.body();
-    const prospect = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
+    let prospect; try { prospect = await getProspect(ctx.env, ctx.params.id); } catch { prospect = null; }
     if (!prospect) fail(404, '조사대상을 찾을 수 없습니다.', 'prospect_not_found');
-    const input = cleanProspectInput({ ...prospectRow(prospect).row, ...body });
+    const input = cleanProspectInput({ ...prospect.row, ...body });
     if (!input.name) fail(400, '업체명을 적으세요.', 'name_required');
     const assignee = resolveProspectAssignee(c, body.assigneeUserId);
     let status = prospect.status;
@@ -596,36 +645,28 @@ export function register(router) {
       }
       status = body.status;
     }
-    await run(ctx.env,
-      `UPDATE sales_prospects SET name=?, region=?, industry=?, homepage=?, homepage_status=?,
-         blog_status=?, blog_url=?, phone=?, mobile_phone=?, email=?, contact_name=?,
-         suggested_products=?, service=?, reason=?, source=?, checked_date=?, status=?, updated_at=? WHERE id=?`,
-      input.name, input.region, input.industry, input.homepage, input.homepage_status,
-      input.blog_status, input.blog_url, input.phone, input.mobile_phone, input.email,
-      input.contact_name, input.suggested_products, input.service, input.reason, input.source,
-      input.checked_date,
-      status, nowIso(), ctx.params.id);
+    await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, { method: 'PATCH',
+      body: { properties: prospectProps(input, { status }) } });
     if (assignee && prospect.status !== '업체관리로 넘김') {
       const result = await transferProspectItems(ctx.env, c, [{ id: ctx.params.id, assigneeUserId: assignee.id }]);
-      const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
+      const saved = await getProspect(ctx.env, ctx.params.id);
       return {
-        ...prospectRow(saved),
+        ...saved,
         transferred: result.transferred > 0,
         assigneeLabel: assignee.label,
         transferError: result.failed[0]?.reason || '',
       };
     }
-    const saved = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
-    return prospectRow(saved);
+    return getProspect(ctx.env, ctx.params.id);
   });
 
   // 조사대상 삭제: 등록한 사람 또는 관리자 이상.
   router.add('DELETE', `${P}/prospects/:id`, async (ctx) => {
     const c = await crmContext(ctx);
-    const prospect = await first(ctx.env, 'SELECT * FROM sales_prospects WHERE id=?', ctx.params.id);
+    let prospect; try { prospect = await getProspect(ctx.env, ctx.params.id); } catch { prospect = null; }
     if (!prospect) fail(404, '조사대상을 찾을 수 없습니다.', 'prospect_not_found');
-    if (!atLeast(c.role, 'admin') && prospect.created_by !== c.user.id) forbid();
-    await run(ctx.env, 'DELETE FROM sales_prospects WHERE id=?', ctx.params.id);
+    if (!atLeast(c.role, 'admin') && prospect.createdBy !== c.user.id) forbid();
+    await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, { method: 'PATCH', body: { archived: true } });
     return { ok: true, id: ctx.params.id };
   });
 
@@ -674,7 +715,7 @@ export function register(router) {
     return { created, skipped, failed };
   });
 
-  for (const [key, sourceId] of Object.entries(SOURCES)) {
+  for (const [key, sourceId] of Object.entries(SOURCES).filter(([k]) => k !== 'prospects')) {
     router.add('GET', `${P}/${key}`, async (ctx) => {
       const c = await crmContext(ctx);
       const [rows, schema] = await Promise.all([queryAll(ctx.env, sourceId), schemaOf(ctx.env, sourceId)]);
