@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import AdminControlIndexPanel from '../../components/admin/AdminControlIndexPanel.jsx';
 import MembershipApprovalPanel from '../../components/admin/MembershipApprovalPanel.jsx';
@@ -18,7 +19,13 @@ export default function AdminPage() {
   const [overview, setOverview] = useState(EMPTY_OVERVIEW);
   const [loading, setLoading] = useState(true);
   // 첫 화면은 점검 목록만 보이게 비워 둔다. 항목을 고른 뒤에야 해당 패널을 펼친다.
-  const [section, setSection] = useState(() => (typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('section') || '' : ''));
+  // 선택한 섹션은 주소(?section=)에 반영한다. 그래야 AppShell의 페이지 이동 기록이
+  // '관리자 · 활동 로그'처럼 섹션 단위로 남고, 새로고침·링크 공유 시에도 같은 패널이 열린다.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const section = searchParams.get('section') || '';
+  const setSection = useCallback((next) => {
+    setSearchParams(next ? { section: next } : {});
+  }, [setSearchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
