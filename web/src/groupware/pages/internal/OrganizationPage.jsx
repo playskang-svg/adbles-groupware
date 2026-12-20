@@ -29,7 +29,7 @@ function descendantIds(children, id) {
 }
 
 // 직급과 직책이 같은 말(대표이사 · 대표이사)이면 한 번만 적는다.
-const orgLine = (p) => [...new Set([p.position_name, p.job_title_name].filter(Boolean))].join(' · ');
+const orgLine = (p) => p.role_label || [...new Set([p.position_name, p.job_title_name].filter(Boolean))].join(' · ');
 
 export default function OrganizationPage() {
   const [people, setPeople] = useState(null);
@@ -65,7 +65,7 @@ export default function OrganizationPage() {
       if (selected === UNASSIGNED && p.department_id) return false;
       if (scope && !scope.has(p.department_id)) return false;
       if (!q) return true;
-      return [p.display_name, p.full_name, p.department_name, p.position_name, p.job_title_name]
+      return [p.display_name, p.full_name, p.department_name, p.position_name, p.job_title_name, p.role_label, p.login_id, p.manager_name]
         .some((v) => String(v ?? '').toLowerCase().includes(q));
     });
   }, [people, selected, term, children]);
@@ -111,7 +111,7 @@ export default function OrganizationPage() {
       <header className="gw-page-header">
         <div>
           <h1 id="org-title">조직도</h1>
-          <p>부서를 고르거나 이름으로 찾고, 구성원을 누르면 상세 정보가 열립니다.</p>
+          <p>경영진·AI운영팀·마케팅팀·개발본부 구성원입니다. 이름·역할·소속·상위 보고자를 표시합니다.</p>
         </div>
       </header>
 
@@ -158,8 +158,9 @@ export default function OrganizationPage() {
                       <button type="button" className="gw-org-member" onClick={() => setPicked(p)}>
                         <ProfileAvatar profile={p} size="large" />
                         <span className="gw-org-member-text">
-                          <strong>{p.display_name}</strong>
+                          <strong>{p.display_name}{p.member_type === 'ai' ? ' · AI' : ''}</strong>
                           <small>{orgLine(p) || '직급·직책 미등록'}</small>
+                          <small>{[p.department_name, p.manager_name && `상위 보고: ${p.manager_name}`].filter(Boolean).join(' · ')}</small>
                           {(p.mobile_phone || p.extension_number) && (
                             <small className="gw-org-member-contact">{[p.mobile_phone, p.extension_number && `내선 ${p.extension_number}`].filter(Boolean).join(' · ')}</small>
                           )}

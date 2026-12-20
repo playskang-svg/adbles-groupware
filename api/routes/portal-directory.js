@@ -21,6 +21,12 @@ const toPerson = (r) => ({
   office_phone: r.office_phone,
   extension_number: r.extension_number,
   work_location: r.work_location,
+  login_id: r.login_id ?? null,
+  member_type: r.member_type ?? 'human',
+  role_label: r.role_label ?? null,
+  org_sort: r.org_sort ?? 999,
+  manager_id: r.manager_id ?? null,
+  manager_name: r.manager_name ?? null,
   introduction: r.introduction,
   profile_photo_path: r.profile_photo_path,
 });
@@ -30,9 +36,15 @@ export function registerDirectory() {
   rpc('get_employee_directory', async (ctx) => {
     await requireMember(ctx);
     const rows = await all(ctx.env,
-      `${PROFILE_SELECT}
+      `SELECT p.*, d.name AS department_name, pos.name AS position_name, jt.name AS job_title_name,
+              COALESCE(NULLIF(mp.preferred_name,''),NULLIF(mp.full_name,''),mp.name) AS manager_name
+         FROM profiles p
+         LEFT JOIN departments d ON d.id=p.department_id
+         LEFT JOIN positions pos ON pos.id=p.position_id
+         LEFT JOIN job_titles jt ON jt.id=p.job_title_id
+         LEFT JOIN profiles mp ON mp.id=p.manager_id
         WHERE p.membership_status='approved' AND p.employment_status<>'resigned'
-        ORDER BY d.sort_order, d.name, pos.sort_order, p.full_name`);
+        ORDER BY COALESCE(p.org_sort,999), d.sort_order, d.name, pos.sort_order, p.full_name`);
     return rows.map(toPerson);
   });
 
@@ -45,7 +57,7 @@ export function registerDirectory() {
       `${PROFILE_SELECT}
         WHERE p.membership_status='approved' AND p.employment_status<>'resigned'
           AND (p.full_name LIKE ?1 ESCAPE '\\' OR p.preferred_name LIKE ?1 ESCAPE '\\'
-               OR d.name LIKE ?1 ESCAPE '\\' OR pos.name LIKE ?1 ESCAPE '\\' OR jt.name LIKE ?1 ESCAPE '\\')
+               OR d.name LIKE ?1 ESCAPE '\\' OR pos.name LIKE ?1 ESCAPE '\\' OR jt.name LIKE ?1 ESCAPE '\\' OR p.role_label LIKE ?1 ESCAPE '\\' OR p.login_id LIKE ?1 ESCAPE '\\')
         ORDER BY (p.full_name LIKE ?2 ESCAPE '\\' OR p.preferred_name LIKE ?2 ESCAPE '\\') DESC, p.full_name
         LIMIT ?3`, like, `${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, MAX_RESULTS);
     return rows.map(toPerson);
