@@ -1137,8 +1137,8 @@ body.groupware-root a.gw-secondary-button {
   background: #fdf1d8;
 }
 
-/* 관리 기능 점검: /admin 첫 화면이 스크롤 없이 들어오도록 한 항목을 한 줄로
-   표시하고, 넓은 화면에서는 두 열로 접는다. */
+/* 관리 기능 점검: 항목마다 버튼으로 표시하고, 누르면 해당 설정 페이지가 열린다.
+   상태 표기는 버튼 안에 함께 둔다. */
 .gw-control-index-summary {
   flex: 0 0 auto;
   display: flex;
@@ -1149,63 +1149,84 @@ body.groupware-root a.gw-secondary-button {
 .gw-control-index-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 16px;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.gw-control-index-row {
-  width: 100%;
+.gw-control-index-button {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  min-height: var(--gw-control-h);
-  border: 0;
-  border-bottom: 1px solid var(--gw-border);
-  border-radius: 0;
-  padding: 0 2px;
+  align-content: start;
+  gap: 6px;
+  min-height: 78px;
+  border: 1px solid var(--gw-border);
+  border-radius: var(--gw-radius-lg);
+  padding: 13px 15px;
   color: inherit;
-  background: none;
+  background: var(--gw-surface);
   font-size: 14px;
   text-align: left;
   text-decoration: none;
   cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
 
-.gw-control-index-row:hover {
+.gw-control-index-button:hover {
+  border-color: var(--gw-blue-700);
   background: var(--gw-background);
+  box-shadow: 0 8px 20px rgba(39, 53, 60, 0.08);
 }
 
-.gw-control-index-row strong {
+.gw-control-index-button:focus-visible {
+  outline: 3px solid var(--gw-blue-700);
+  outline-offset: 2px;
+}
+
+.gw-control-index-button-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+}
+
+.gw-control-index-button strong {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 750;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 800;
 }
 
-.gw-control-index-row.is-open {
+.gw-control-index-open {
   color: var(--gw-blue-700);
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
-.gw-control-index-row.is-attention .gw-state-dot { background: #d09218; }
-.gw-control-index-row.is-unknown .gw-state-dot { background: #a6adbc; }
+.gw-control-index-button.is-attention .gw-state-dot { background: #d09218; }
+.gw-control-index-button.is-unknown .gw-state-dot { background: #a6adbc; }
 
 .gw-control-index-state {
+  padding-left: 19px;
   color: var(--gw-muted);
-  white-space: nowrap;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
-.gw-control-index-row.is-attention .gw-control-index-state {
+.gw-control-index-button.is-attention .gw-control-index-state {
   color: var(--gw-warning);
   font-weight: 750;
 }
 
-.gw-control-index-away {
-  color: var(--gw-muted);
-  font-size: 14px;
+.gw-admin-result-nav {
+  display: flex;
+}
+
+.gw-admin-back-link {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 .gw-control-index-external {
