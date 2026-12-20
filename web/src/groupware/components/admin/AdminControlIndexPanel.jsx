@@ -86,7 +86,8 @@ function cleanupItem(usage) {
   return { state: parts.join(' · '), tone: ATTENTION };
 }
 
-// section이 있으면 같은 화면에서 아래에 펼치고, to가 있으면 전용 화면으로 이동한다.
+// 모든 항목은 버튼으로 표시하고, 누르면 해당 설정 페이지가 열린다.
+// section 항목은 /admin?section= 주소의 결과 페이지로, to 항목은 전용 화면으로 이동한다.
 // 버튼 박스는 링크 페이지 안에서 구성하므로 이 목록에 따로 두지 않는다.
 // (기능과 저장된 데이터는 그대로이고, /admin?section=buttonboxes 로는 계속 들어갈 수 있다.)
 function buildItems({ directory, usage, approval, popups }) {
@@ -103,7 +104,7 @@ function buildItems({ directory, usage, approval, popups }) {
   ];
 }
 
-export default function AdminControlIndexPanel({ directory, usage, approval, popups, loading, onReload, activeSection, onSelectSection }) {
+export default function AdminControlIndexPanel({ directory, usage, approval, popups, loading, onReload }) {
   const items = buildItems({ directory, usage, approval, popups });
   const attention = items.filter((item) => item.tone === ATTENTION).length;
   const unknown = items.filter((item) => item.tone === UNKNOWN).length;
@@ -113,7 +114,7 @@ export default function AdminControlIndexPanel({ directory, usage, approval, pop
       <div className="gw-admin-section-heading">
         <div>
           <h2 id="admin-control-index-title">관리 기능 점검</h2>
-          <p>관리 기능 전부와 현재 상태입니다. 항목을 누르면 아래에서 바로 설정합니다.</p>
+          <p>관리 기능 전부와 현재 상태입니다. 버튼을 누르면 해당 설정 페이지가 열립니다.</p>
         </div>
         <div className="gw-control-index-summary">
           <span className={`gw-count-badge${attention > 0 ? ' gw-count-badge--attention' : ''}`}>
@@ -128,25 +129,18 @@ export default function AdminControlIndexPanel({ directory, usage, approval, pop
       <ul className="gw-control-index-list">
         {items.map((item) => (
           <li key={item.key}>
-            {item.section ? (
-              <button
-                type="button"
-                className={`gw-control-index-row is-${item.tone}${activeSection === item.section ? ' is-open' : ''}`}
-                aria-expanded={activeSection === item.section}
-                onClick={() => onSelectSection(activeSection === item.section ? '' : item.section)}
-              >
+            <Link
+              className={`gw-control-index-button is-${item.tone}`}
+              to={item.to ?? `/admin?section=${item.section}`}
+              aria-label={`${item.title} 설정 페이지 열기`}
+            >
+              <span className="gw-control-index-button-head">
                 <span className="gw-state-dot" aria-hidden="true" />
                 <strong>{item.title}</strong>
-                <span className="gw-control-index-state">{item.state}</span>
-              </button>
-            ) : (
-              <Link className={`gw-control-index-row is-${item.tone}`} to={item.to}>
-                <span className="gw-state-dot" aria-hidden="true" />
-                <strong>{item.title}</strong>
-                <span className="gw-control-index-state">{item.state}</span>
-                <span className="gw-control-index-away" aria-label="전용 화면으로 이동">↗</span>
-              </Link>
-            )}
+                <span className="gw-control-index-open" aria-hidden="true">열기 →</span>
+              </span>
+              <span className="gw-control-index-state">{item.state}</span>
+            </Link>
           </li>
         ))}
       </ul>

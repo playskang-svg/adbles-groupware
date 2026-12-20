@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 
 import AdminControlIndexPanel from '../../components/admin/AdminControlIndexPanel.jsx';
 import MembershipApprovalPanel from '../../components/admin/MembershipApprovalPanel.jsx';
@@ -14,18 +14,17 @@ const PartnerAdminPanel = lazy(() => import('../../components/admin/PartnerAdmin
 import { EMPTY_DIRECTORY, getAdminOverview } from '../../services/adminOverviewService.js';
 
 const EMPTY_OVERVIEW = { directory: null, usage: null, approval: null, popups: null };
+const KNOWN_SECTIONS = ['membership', 'employee', 'organization', 'widgets', 'usage', 'webmail', 'activity', 'partners'];
 
 export default function AdminPage() {
   const [overview, setOverview] = useState(EMPTY_OVERVIEW);
   const [loading, setLoading] = useState(true);
-  // 첫 화면은 점검 목록만 보이게 비워 둔다. 항목을 고른 뒤에야 해당 패널을 펼친다.
-  // 선택한 섹션은 주소(?section=)에 반영한다. 그래야 AppShell의 페이지 이동 기록이
-  // '관리자 · 활동 로그'처럼 섹션 단위로 남고, 새로고침·링크 공유 시에도 같은 패널이 열린다.
-  const [searchParams, setSearchParams] = useSearchParams();
+  // 첫 화면은 점검 버튼 목록만 보인다. 버튼을 누르면 ?section= 주소로 이동해
+  // 해당 설정 패널만 결과 페이지로 열린다(목록 아래에 펼치지 않는다).
+  // 주소에 섹션이 남으므로 AppShell의 페이지 이동 기록이 '관리자 · 활동 로그'처럼
+  // 섹션 단위로 남고, 새로고침·링크 공유 시에도 같은 페이지가 열린다.
+  const [searchParams] = useSearchParams();
   const section = searchParams.get('section') || '';
-  const setSection = useCallback((next) => {
-    setSearchParams(next ? { section: next } : {});
-  }, [setSearchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,25 +54,37 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <AdminControlIndexPanel
-        directory={overview.directory}
-        usage={overview.usage}
-        approval={overview.approval}
-        popups={overview.popups}
-        loading={loading}
-        onReload={load}
-        activeSection={section}
-        onSelectSection={setSection}
-      />
+      {!section && (
+        <AdminControlIndexPanel
+          directory={overview.directory}
+          usage={overview.usage}
+          approval={overview.approval}
+          popups={overview.popups}
+          loading={loading}
+          onReload={load}
+        />
+      )}
 
-      {section === 'membership' && <MembershipApprovalPanel directory={directory} />}
-      {section === 'employee' && <EmployeeProfilePanel directory={directory} />}
-      {section === 'organization' && <OrganizationManagementPanel directory={directory} onReload={load} />}
-      {section === 'widgets' && <DashboardWidgetPanel directory={directory} />}
-      {section === 'usage' && <SystemUsagePanel usage={overview.usage} loading={loading} onReload={load} />}
-      {section === 'webmail' && <WebmailAccountAdminPanel />}
-      {section === 'activity' && <ActivityLogPanel />}
-      {section === 'partners' && <Suspense fallback={<p className="gw-pt-sub">불러오는 중…</p>}><PartnerAdminPanel /></Suspense>}
+      {section && (
+        <>
+          <nav className="gw-admin-result-nav" aria-label="관리자 화면 이동">
+            <Link className="gw-secondary-button gw-admin-back-link" to="/admin">← 관리 기능 점검으로</Link>
+          </nav>
+          {section === 'membership' && <MembershipApprovalPanel directory={directory} />}
+          {section === 'employee' && <EmployeeProfilePanel directory={directory} />}
+          {section === 'organization' && <OrganizationManagementPanel directory={directory} onReload={load} />}
+          {section === 'widgets' && <DashboardWidgetPanel directory={directory} />}
+          {section === 'usage' && <SystemUsagePanel usage={overview.usage} loading={loading} onReload={load} />}
+          {section === 'webmail' && <WebmailAccountAdminPanel />}
+          {section === 'activity' && <ActivityLogPanel />}
+          {section === 'partners' && <Suspense fallback={<p className="gw-pt-sub">불러오는 중…</p>}><PartnerAdminPanel /></Suspense>}
+          {!KNOWN_SECTIONS.includes(section) && (
+            <p className="gw-notice gw-notice--warning" role="status">
+              알 수 없는 관리 항목입니다. 위 버튼으로 관리 기능 점검 목록으로 돌아가 주세요.
+            </p>
+          )}
+        </>
+      )}
     </article>
   );
 }
