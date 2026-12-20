@@ -18,8 +18,8 @@ export default function ActivityLogPanel({ selfOnly = false } = {}) {
   const [kind, setKind] = useState('');
   const [q, setQ] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const res = await listActivityLogs({
@@ -33,11 +33,19 @@ export default function ActivityLogPanel({ selfOnly = false } = {}) {
     } catch (e) {
       setError(e?.message || '활동 로그를 불러오지 못했습니다.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [selfOnly, userId, kind, q]);
 
   useEffect(() => { load(); }, [load]);
+
+  // 패널을 열어 둔 동안의 내 활동(활동 로그 진입 기록 포함)도 바로 보이게 주기적으로 다시 불러온다.
+  // 진입 직후 기록이 조회보다 늦게 저장되는 경우를 위해 2초 뒤 한 번 더 불러온다.
+  useEffect(() => {
+    const first = setTimeout(() => load(true), 2000);
+    const timer = setInterval(() => load(true), 10000);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [load]);
 
   const summary = data?.summary || { todayTotal: 0, todayActions: 0, todayPageViews: 0, todayActiveUsers: 0 };
   const rows = data?.rows || [];
@@ -55,7 +63,7 @@ export default function ActivityLogPanel({ selfOnly = false } = {}) {
               : '단순 로그인·창 켜두기는 제외하고, 실제 페이지 이동과 저장·등록·수정·발송 등 전 직원 업무 행동만 시간순으로 기록합니다.'}
           </p>
         </div>
-        <button className="gw-secondary-button" type="button" onClick={load} disabled={loading}>
+        <button className="gw-secondary-button" type="button" onClick={() => load()} disabled={loading}>
           {loading ? '불러오는 중…' : '새로고침'}
         </button>
       </div>

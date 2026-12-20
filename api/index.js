@@ -52,9 +52,9 @@ export async function handleApi(request, env, execCtx) {
     const res = await found.handler(ctx);
     const finalRes = res instanceof Response ? res : json({ data: res ?? null });
     if (finalRes.status >= 200 && finalRes.status < 300) {
-      const logPromise = recordApiActivity(ctx, parsedBody);
-      if (execCtx?.waitUntil) execCtx.waitUntil(logPromise);
-      else logPromise.catch(() => {});
+      // 활동 로그를 응답 전에 저장한다. waitUntil로 미루면 직후 활동 로그를 조회할 때
+      // 방금 한 행동이 아직 안 보여 '기록이 안 잡힌다'고 느끼게 된다. 실패해도 응답은 막지 않는다.
+      await recordApiActivity(ctx, parsedBody).catch(() => {});
     }
     return finalRes;
   } catch (e) {
