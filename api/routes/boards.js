@@ -13,6 +13,7 @@ import {
   collectInlineImages, documentThumbnails, extractBoardDocumentText, hasMediaNode, normalizeBoardDocument, validateBoardDocument,
 } from '../lib/boardDocument.js';
 import { registerBoardFiles } from '../lib/boardFiles.js';
+import { syncBoardPostToNotion } from '../lib/notionSync.js';
 // 알림톡(문자 알림)은 기본판에 없다. 공지 알림 자리는 남겨 두고 아무것도 보내지 않는다.
 const alimtalkNotify = async () => {};
 
@@ -436,6 +437,14 @@ rpc('save_board_post', async (ctx, p) => {
   if (status === 'published' && (!existing || existing.status !== 'published')) {
     const job = notifyBoardPost(env, access, postId).catch((e) => console.error('board alimtalk', e?.message || e));
     if (ctx.execCtx?.waitUntil) ctx.execCtx.waitUntil(job);
+  }
+  if (status === 'published' && !anonymous) {
+    await access.loadBoards([p.p_board_id]);
+    const board = access.board(p.p_board_id);
+    const author = await first(env, "SELECT COALESCE(NULLIF(preferred_name,''),NULLIF(full_name,''),name) AS n, (SELECT email FROM users WHERE id=?) AS email FROM profiles WHERE id=?", access.userId, access.userId);
+    const sync = syncBoardPostToNotion(env, { boardName: board?.name || '게시판', boardType: board?.board_type,
+      authorName: author?.n, authorEmail: author?.email, title, body: plain, pinned: flags.is_pinned, createdAt: now });
+    if (ctx.execCtx?.waitUntil) ctx.execCtx.waitUntil(sync); else await sync;
   }
   return postId;
 });
