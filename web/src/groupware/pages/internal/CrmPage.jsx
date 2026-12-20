@@ -384,7 +384,6 @@ export default function CrmPage() {
   }, [form?.key, form?.id, form?.quick]); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = useState(initialView); // dashboard|prospects|targets|records|contracts|perm
   const myRole = perm?.me?.role || 'member';
-  const isSuper = myRole === 'super';
   const isAdmin = myRole === 'super' || myRole === 'admin';
   const canEdit = myRole !== 'viewer';
 
@@ -900,7 +899,7 @@ export default function CrmPage() {
 
         {formPanel}
 
-        {isSuper && (
+        {isAdmin && (
           <section className="gw-crm-panel" aria-label="담당자 할당">
             <h3>담당자 할당</h3>
             <div className="gw-crm-form">
@@ -950,7 +949,7 @@ export default function CrmPage() {
               </fieldset>
               <div className="gw-crm-btns">
                 {canEdit && <button type="submit" className="gw-primary-button" disabled={busy}>저장</button>}
-                {isSuper && <button type="button" className="gw-crm-danger" disabled={busy} onClick={() => remove('targets', detail)}>업체 삭제</button>}
+                {isAdmin && <button type="button" className="gw-crm-danger" disabled={busy} onClick={() => remove('targets', detail)}>업체 삭제</button>}
               </div>
             </form>
           )}
@@ -1174,7 +1173,7 @@ export default function CrmPage() {
     </>
   );
 
-  const permPanel = isSuper && (
+  const permPanel = isAdmin && (
     <section className="gw-crm-panel" aria-label="권한 설정">
       <h3>권한 설정</h3>
       <div className="gw-crm-timeline">
@@ -1182,8 +1181,8 @@ export default function CrmPage() {
           <div key={m.id} className="gw-crm-item">
             <div className="gw-crm-item-title">{m.label}</div>
             <div className="gw-crm-item-sub">{m.loginId} · {ROLE_LABEL[m.role] || m.role}</div>
-            {m.role === 'super' ? (
-              <p className="gw-crm-small">수퍼어드민으로 고정입니다.</p>
+            {m.loginId === 'sk' || m.loginId === 'hk' ? (
+              <p className="gw-crm-small">{m.role === 'super' ? '수퍼어드민' : '어드민'}으로 고정입니다.</p>
             ) : (
               <div className="gw-crm-form" style={{ marginTop: 8 }}>
                 <label>역할
@@ -1514,7 +1513,7 @@ export default function CrmPage() {
     ['targets', `업체관리 ${targets.length}`],
     ['records', `진행 기록 ${rowsOf('records').length}`],
     ['contracts', `계약 ${rowsOf('contracts').length}`],
-    ...(isSuper ? [['perm', '권한 설정']] : []),
+    ...(isAdmin ? [['perm', '권한 설정']] : []),
   ];
 
   return (
