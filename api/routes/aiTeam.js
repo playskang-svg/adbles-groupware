@@ -1,6 +1,6 @@
 // AI팀 API: 이름(login_id)+API 토큰 로그인, 조직 조회, 토큰 발급/폐기, 사내레터·그룹톡 연동.
 // 그룹톡·사내레터 기존 RPC 도 API 토큰 Bearer 로 그대로 쓸 수 있다(api/lib/auth.js).
-import { all, batch, first, nowIso, run, stmt, uuid } from '../lib/db.js';
+import { all, batch, first, nowIso, placeholders, run, stmt, uuid } from '../lib/db.js';
 import { fail } from '../lib/http.js';
 import { createSession, requireMember, requireRole, sha256Hex } from '../lib/auth.js';
 import { aiOrgDirectory, ensureAiTeam } from '../lib/aiTeam.js';
@@ -19,6 +19,70 @@ async function profileByLogin(env, loginId) {
        LEFT JOIN profiles mp ON mp.id=p.manager_id
       WHERE lower(p.login_id)=? AND p.membership_status='approved' AND p.employment_status<>'resigned'`,
     String(loginId || '').trim().toLowerCase());
+}
+
+
+// ---- AI 그룹톡(1:1·단톡방 회의실) 읽기/쓰기 ----
+// 기존 chat.js 방 구조(chat_rooms/chat_room_members/chat_messages)를 그대로 쓴다. 참여자만 접근 가능.
+const CHAT_DISPLAY = "COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),p.name,'')";
+
+async function aiRoomMembers(env, roomIds) {
+  if (!roomIds.length) return new Map();
+  const rows = await all(env,
+    `SELECT m.room_id, p.id AS user_id, p.login_id, ${CHAT_DISPLAY} AS display_name, d.name AS department_name
+       FROM chat_room_members m JOIN profiles p ON p.id=m.user_id LEFT JOIN departments d ON d.id=p.department_id
+      WHERE m.room_id IN (${placeholders(roomIds.length)})`, ...roomIds);
+  const byRoom = new Map();
+  for (const r of rows) {
+    if (!byRoom.has(r.room_id)) byRoom.set(r.room_id, []);
+    byRoom.get(r.room_id).push({ user_id: r.user_id, login_id: r.login_id, display_name: r.display_name, department_name: r.department_name });
+  }
+  return byRoom;
+}
+
+const aiRoomShape = (r, members, userId) => {
+  const others = members.filter((m) => m.user_id !== userId);
+  const title = r.kind === 'direct' ? (others[0]?.display_name || '(알 수 없음)') : (r.name || others.map((m) => m.display_name).join(', '));
+  return { room_id: r.id, kind: r.kind, title, room_title: r.name || null, member_count: members.length,
+           members, unread_count: r.unread ?? 0, last_message_at: r.last_message_at,
+           last_message_preview: r.last_message_preview, created_at: r.created_at };
+};
+
+async function aiListRooms(env, userId, roomId = null) {
+  const rooms = await all(env,
+    `SELECT r.id, r.kind, r.name, r.created_at, r.last_message_at, r.last_message_preview,
+            (SELECT COUNT(*) FROM chat_messages c WHERE c.room_id=r.id AND c.sender_id<>?1 AND c.created_at>m.last_read_at) AS unread
+       FROM chat_room_members m JOIN chat_rooms r ON r.id=m.room_id
+      WHERE m.user_id=?1 ${roomId ? 'AND r.id=?2' : ''}
+      ORDER BY COALESCE(r.last_message_at, r.created_at) DESC LIMIT 80`,
+    ...(roomId ? [userId, roomId] : [userId]));
+  const byRoom = await aiRoomMembers(env, rooms.map((r) => r.id));
+  return rooms.map((r) => aiRoomShape(r, byRoom.get(r.id) || [], userId));
+}
+
+async function aiAssertRoomMember(env, roomId, userId) {
+  const row = await first(env,
+    'SELECT r.id, r.kind, r.name FROM chat_room_members m JOIN chat_rooms r ON r.id=m.room_id WHERE m.room_id=? AND m.user_id=?',
+    String(roomId || ''), userId);
+  if (!row) fail(404, '대화방을 찾을 수 없습니다.', 'room_not_found');
+  return row;
+}
+
+// 방에 메시지 1건 저장 + 참여자 전원 실시간 푸시(기존 chat.js deliver 와 같은 모양).
+async function aiDeliver(ctx, user, roomId, content) {
+  const now = nowIso();
+  const msg = { id: uuid(), room_id: roomId, sender_id: user.id, content, created_at: now };
+  const sender = await first(ctx.env, `SELECT login_id, ${CHAT_DISPLAY} AS display_name FROM profiles p WHERE p.id=?`, user.id);
+  await batch(ctx.env, [
+    stmt(ctx.env, 'INSERT INTO chat_messages (id,room_id,sender_id,content,created_at) VALUES (?,?,?,?,?)',
+      msg.id, roomId, user.id, content, now),
+    stmt(ctx.env, 'UPDATE chat_rooms SET last_message_at=?, last_message_preview=? WHERE id=?', now, [...content].slice(0, 60).join(''), roomId),
+    stmt(ctx.env, 'UPDATE chat_room_members SET last_read_at=? WHERE room_id=? AND user_id=?', now, roomId, user.id),
+  ]);
+  const out = { ...msg, sender_login_id: sender?.login_id || null, sender_name: sender?.display_name || '', attachment: null };
+  const others = await all(ctx.env, 'SELECT user_id FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
+  ctx.execCtx.waitUntil(Promise.all(others.map((o) => pushToUser(ctx.env, o.user_id, 'chat_messages', 'INSERT', out))));
+  return out;
 }
 
 export function register(router) {
@@ -122,15 +186,120 @@ export function register(router) {
         WHERE ${mine} ORDER BY l.created_at DESC LIMIT 100`, user.id) };
   });
 
-  // 그룹톡 연동: 받는 사람 login_id 로 1:1 방을 열고 메시지를 보낸다.
+  // 그룹톡 방 목록: 내가 참여 중인 1:1·단톡방(제목·참여자·최근 메시지·안 읽은 수).
+  router.add('GET', '/api/gw/ai/chat/rooms', async (ctx) => {
+    await ensureAiTeam(ctx.env);
+    const { user } = await requireMember(ctx);
+    return { rooms: await aiListRooms(ctx.env, user.id) };
+  });
+
+  // 단톡방(회의실) 생성: member_ids 또는 login_ids 배열 + 선택 room_title.
+  // 참여자 1명+제목 없음이면 기존 1:1 방을 열고, 그 외에는 그룹방을 새로 만든다.
+  router.add('POST', '/api/gw/ai/chat/rooms', async (ctx) => {
+    await ensureAiTeam(ctx.env);
+    const { user } = await requireMember(ctx);
+    const body = await ctx.body();
+    const title = String(body.room_title ?? body.name ?? '').trim().slice(0, 40);
+    const loginIds = [...new Set((Array.isArray(body.login_ids) ? body.login_ids : []).map((v) => String(v).trim().toLowerCase()).filter(Boolean))];
+    const memberIds = [...new Set((Array.isArray(body.member_ids) ? body.member_ids : []).map(String).filter(Boolean))];
+    const profiles = [];
+    for (const loginId of loginIds) {
+      const p = await profileByLogin(ctx.env, loginId);
+      if (!p) fail(404, `계정을 찾을 수 없습니다: ${loginId}`, 'account_not_found');
+      profiles.push(p);
+    }
+    if (memberIds.length) {
+      const rows = await all(ctx.env,
+        `SELECT id, login_id FROM profiles WHERE membership_status='approved' AND employment_status<>'resigned' AND id IN (${placeholders(memberIds.length)})`,
+        ...memberIds);
+      if (rows.length !== memberIds.length) fail(404, '대화 상대를 찾을 수 없습니다.', 'receiver_not_found');
+      profiles.push(...rows);
+    }
+    const others = [...new Map(profiles.filter((p) => p.id !== user.id).map((p) => [p.id, p])).values()];
+    if (!others.length) fail(400, '대화 상대를 고르세요.', 'invalid_receiver');
+    if (others.length + 1 > 50) fail(400, '한 대화방에는 50명까지 들어갈 수 있습니다.', 'too_many_members');
+    const now = nowIso();
+    // 1명 + 제목 없음 = 기존 1:1 방 재사용(호환 유지).
+    if (others.length === 1 && !title) {
+      const other = others[0];
+      const key = user.id < other.id ? `${user.id}:${other.id}` : `${other.id}:${user.id}`;
+      let room = await first(ctx.env, 'SELECT id FROM chat_rooms WHERE direct_key=?', key);
+      if (!room) {
+        const id = uuid();
+        try {
+          await batch(ctx.env, [
+            stmt(ctx.env, "INSERT INTO chat_rooms (id,kind,direct_key,created_by,created_at) VALUES (?,'direct',?,?,?)", id, key, user.id, now),
+            stmt(ctx.env, 'INSERT INTO chat_room_members (room_id,user_id,joined_at,last_read_at) VALUES (?,?,?,?)', id, user.id, now, now),
+            stmt(ctx.env, 'INSERT INTO chat_room_members (room_id,user_id,joined_at,last_read_at) VALUES (?,?,?,?)', id, other.id, now, now),
+          ]);
+          room = { id };
+        } catch { room = await first(ctx.env, 'SELECT id FROM chat_rooms WHERE direct_key=?', key); }
+      }
+      return (await aiListRooms(ctx.env, user.id, room.id))[0];
+    }
+    const id = uuid();
+    await batch(ctx.env, [
+      stmt(ctx.env, "INSERT INTO chat_rooms (id,kind,name,created_by,created_at) VALUES (?,'group',?,?,?)", id, title || null, user.id, now),
+      ...[user.id, ...others.map((p) => p.id)].map((uid) =>
+        stmt(ctx.env, 'INSERT INTO chat_room_members (room_id,user_id,joined_at,last_read_at) VALUES (?,?,?,?)', id, uid, now, now)),
+    ]);
+    const room = (await aiListRooms(ctx.env, user.id, id))[0];
+    ctx.execCtx.waitUntil(Promise.all(others.map((p) => pushToUser(ctx.env, p.id, 'chat_rooms', 'INSERT', { ...room, id: room.room_id, unread: 0 }))));
+    return room;
+  });
+
+  // 특정 방 메시지 조회: limit(기본 50, 최대 200), before/after 커서(메시지 id 또는 ISO 시각), mark_read=1 이면 읽음 처리.
+  router.add('GET', '/api/gw/ai/chat/rooms/:roomId/messages', async (ctx) => {
+    await ensureAiTeam(ctx.env);
+    const { user } = await requireMember(ctx);
+    const roomId = String(ctx.params.roomId || '');
+    await aiAssertRoomMember(ctx.env, roomId, user.id);
+    const limit = Math.min(Math.max(parseInt(ctx.query.limit, 10) || 50, 1), 200);
+    const cursorTime = async (value) => {
+      if (!value) return null;
+      const row = await first(ctx.env, 'SELECT created_at FROM chat_messages WHERE id=? AND room_id=?', String(value), roomId);
+      return row?.created_at || String(value);
+    };
+    const before = await cursorTime(ctx.query.before);
+    const after = await cursorTime(ctx.query.after);
+    const where = ['c.room_id=?']; const args = [roomId];
+    if (before) { where.push('c.created_at<?'); args.push(before); }
+    if (after) { where.push('c.created_at>?'); args.push(after); }
+    const rows = await all(ctx.env,
+      `SELECT c.id, c.room_id, c.sender_id, c.content, c.created_at,
+              c.attachment_name, c.attachment_type, c.attachment_size,
+              p.login_id AS sender_login_id, ${CHAT_DISPLAY} AS sender_name
+         FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
+        WHERE ${where.join(' AND ')}
+        ORDER BY c.created_at ${after && !before ? 'ASC' : 'DESC'} LIMIT ?`, ...args, limit);
+    const ordered = after && !before ? rows : rows.reverse();
+    const messages = ordered.map(({ attachment_name, attachment_type, attachment_size, ...m }) => ({
+      ...m, attachment: attachment_name ? { name: attachment_name, type: attachment_type, size: attachment_size } : null,
+    }));
+    if (ctx.query.mark_read === '1' || ctx.query.mark_read === 'true') {
+      const at = nowIso();
+      await run(ctx.env, 'UPDATE chat_room_members SET last_read_at=? WHERE room_id=? AND user_id=?', at, roomId, user.id);
+      const others = await all(ctx.env, 'SELECT user_id FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
+      ctx.execCtx.waitUntil(Promise.all(others.map((o) => pushToUser(ctx.env, o.user_id, 'chat_reads', 'UPDATE', { room_id: roomId, user_id: user.id, last_read_at: at }))));
+    }
+    return { room_id: roomId, messages,
+             next_before: messages.length ? messages[0].id : null,
+             next_after: messages.length ? messages[messages.length - 1].id : null };
+  });
+
+  // 그룹톡 발송: room_id 지정(단톡방 포함) 또는 receiver_login_id 1:1(기존 호환).
   router.add('POST', '/api/gw/ai/chat/messages', async (ctx) => {
     await ensureAiTeam(ctx.env);
     const { user } = await requireMember(ctx);
     const body = await ctx.body();
-    const other = await profileByLogin(ctx.env, body.receiver_login_id);
     const content = String(body.content ?? '').trim();
-    if (!other || other.id === user.id) fail(400, '대화 상대를 고르세요.', 'invalid_receiver');
     if (!content || content.length > 2000) fail(400, '메시지를 입력하세요(2000자까지).', 'empty_message');
+    if (body.room_id) {
+      await aiAssertRoomMember(ctx.env, String(body.room_id), user.id);
+      return aiDeliver(ctx, user, String(body.room_id), content);
+    }
+    const other = await profileByLogin(ctx.env, body.receiver_login_id);
+    if (!other || other.id === user.id) fail(400, '대화 상대를 고르세요.', 'invalid_receiver');
     const key = user.id < other.id ? `${user.id}:${other.id}` : `${other.id}:${user.id}`;
     let room = await first(ctx.env, 'SELECT id FROM chat_rooms WHERE direct_key=?', key);
     const now = nowIso();
@@ -145,14 +314,6 @@ export function register(router) {
         room = { id };
       } catch { room = await first(ctx.env, 'SELECT id FROM chat_rooms WHERE direct_key=?', key); }
     }
-    const msg = { id: uuid(), room_id: room.id, sender_id: user.id, content, created_at: now };
-    await batch(ctx.env, [
-      stmt(ctx.env, 'INSERT INTO chat_messages (id,room_id,sender_id,content,created_at) VALUES (?,?,?,?,?)',
-        msg.id, room.id, user.id, content, now),
-      stmt(ctx.env, 'UPDATE chat_rooms SET last_message_at=?, last_message_preview=? WHERE id=?', now, [...content].slice(0,60).join(''), room.id),
-      stmt(ctx.env, 'UPDATE chat_room_members SET last_read_at=? WHERE room_id=? AND user_id=?', now, room.id, user.id),
-    ]);
-    ctx.execCtx.waitUntil(pushToUser(ctx.env, other.id, 'chat_messages', 'INSERT', msg));
-    return msg;
+    return aiDeliver(ctx, user, room.id, content);
   });
 }
