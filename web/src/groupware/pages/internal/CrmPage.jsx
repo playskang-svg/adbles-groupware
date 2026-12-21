@@ -32,6 +32,13 @@ const num = (v) => {
 const won = (n) => `${Math.round(n).toLocaleString('ko-KR')}원`;
 const norm = (v) => String(v || '').replace(/\s+/g, '').toLowerCase();
 const oneLine = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+// 예시·테스트 데이터는 목록에는 남기되 대시보드 집계에서는 뺀다.
+const isExampleRow = (row) => Object.values(row?.props || {}).some((v) =>
+  /\(예시\)|예시\s*데이터|테스트\s*데이터/.test(String(v || '')) || oneLine(v) === '테스트');
+// 담당 표시는 그룹웨어 배정을 우선하고, 없으면 노션 '담당 직원'을 쓴다.
+const assigneeLabelOf = (row) => row?.assignee?.label
+  || (oneLine(row?.props?.['담당 직원']) && oneLine(row.props['담당 직원']) !== '미배정'
+    ? oneLine(row.props['담당 직원']) : '미할당');
 
 function FieldInput({ field, value, onChange, relationOptions }) {
   const set = (v) => onChange(field.name, v);
@@ -506,14 +513,21 @@ export default function CrmPage() {
   const today = todayStr();
   const weekEnd = addDays(today, 7);
   const targets = rowsOf('targets');
+  // 대시보드 집계용 실제 데이터: 예시·테스트 제외, 계약은 '계약 상태'가 있는 건만 계약으로 센다.
+  const dashTargets = targets.filter((r) => !isExampleRow(r));
+  const dashContracts = rowsOf('contracts').filter((r) => !isExampleRow(r) && oneLine(r.props['계약 상태']));
+  const dashRecords = rowsOf('records').filter((r) => !isExampleRow(r));
+  const excludedCount = (targets.length - dashTargets.length)
+    + (rowsOf('contracts').length - dashContracts.length)
+    + (rowsOf('records').length - dashRecords.length);
   const dueOf = (r) => (r.props['다음 연락일'] || '').slice(0, 10);
-  const overdue = targets.filter((r) => dueOf(r) && dueOf(r) < today);
-  const dueToday = targets.filter((r) => dueOf(r) === today);
-  const dueWeek = targets.filter((r) => dueOf(r) && dueOf(r) >= today && dueOf(r) <= weekEnd);
-  const expectedSum = amountField('targets') ? targets.reduce((s, r) => s + num(r.props[amountField('targets')]), 0) : 0;
-  const contractSum = amountField('contracts') ? rowsOf('contracts').reduce((s, r) => s + num(r.props[amountField('contracts')]), 0) : 0;
-  const doneCount = targets.filter((r) => r.props['단계'] === '계약 완료').length;
-  const doneRate = targets.length ? Math.round((doneCount / targets.length) * 100) : 0;
+  const overdue = dashTargets.filter((r) => dueOf(r) && dueOf(r) < today);
+  const dueToday = dashTargets.filter((r) => dueOf(r) === today);
+  const dueWeek = dashTargets.filter((r) => dueOf(r) && dueOf(r) >= today && dueOf(r) <= weekEnd);
+  const expectedSum = amountField('targets') ? dashTargets.reduce((s, r) => s + num(r.props[amountField('targets')]), 0) : 0;
+  const contractSum = amountField('contracts') ? dashContracts.reduce((s, r) => s + num(r.props[amountField('contracts')]), 0) : 0;
+  const doneCount = dashTargets.filter((r) => r.props['단계'] === '계약 완료').length;
+  const doneRate = dashTargets.length ? Math.round((doneCount / dashTargets.length) * 100) : 0;
 
   const relationPreset = (key, companyId) => {
     const preset = {};
@@ -786,7 +800,7 @@ export default function CrmPage() {
           {stageBadge(row.props['단계'])}
         </div>
         <div className="gw-crm-line">
-          {`담당 ${row.assignee?.label || '미할당'}`}
+          {`담당 ${assigneeLabelOf(row)}`}
           {[row.props['업종'], row.props['관심 상품']].filter(Boolean).length
             ? ` · ${[row.props['업종'], row.props['관심 상품']].filter(Boolean).join(' · ')}` : ''}
         </div>
@@ -887,7 +901,7 @@ export default function CrmPage() {
             <div><span>진행 기록</span><b>{records.length}건</b></div>
             <div><span>계약</span><b>{contracts.length}건{contractTotal ? ` · ${won(contractTotal)}` : ''}</b></div>
             <div><span>다음 연락일</span><b className={dueOf(detail) && dueOf(detail) < today ? 'gw-crm-due-over' : undefined}>{dueOf(detail) || '미정'}</b></div>
-            <div><span>담당</span><b>{detail.assignee?.label || '미할당'}</b></div>
+            <div><span>담당</span><b>{assigneeLabelOf(detail)}</b></div>
           </div>
           <div className="gw-crm-btns">
             {phone && <a className="gw-crm-call" href={`tel:${phone.replace(/[^0-9+]/g, '')}`}>전화 {phone}</a>}
@@ -986,7 +1000,7 @@ export default function CrmPage() {
   const targetAmt = amountField('targets');
   const contractAmtField = amountField('contracts');
   const stageRows = stages.map((stage) => {
-    const list = targets.filter((r) => r.props['단계'] === stage);
+    const list = dashTargets.filter((r) => r.props['단계'] === stage);
     return {
       stage,
       count: list.length,
@@ -994,7 +1008,7 @@ export default function CrmPage() {
       color: STAGE_COLORS[stage] || '#475569',
     };
   });
-  const unknownStage = targets.filter((r) => !stages.includes(r.props['단계']));
+  const unknownStage = dashTargets.filter((r) => !stages.includes(r.props['단계']));
   if (unknownStage.length) {
     stageRows.push({
       stage: '단계 미지정',
@@ -1007,8 +1021,8 @@ export default function CrmPage() {
   const maxStageCount = Math.max(1, ...stageRows.map((r) => r.count));
   const maxStageAmount = Math.max(1, ...stageRows.map((r) => r.amount));
   const assigneeMap = new Map();
-  for (const r of targets) {
-    const label = r.assignee?.label || '미할당';
+  for (const r of dashTargets) {
+    const label = assigneeLabelOf(r);
     const cur = assigneeMap.get(label) || { label, count: 0, amount: 0, stages: {}, today: 0, overdue: 0 };
     cur.count += 1;
     if (targetAmt) cur.amount += num(r.props[targetAmt]);
@@ -1023,9 +1037,9 @@ export default function CrmPage() {
   const dueBuckets = [
     { key: 'overdue', label: '지연', color: '#dc2626', count: overdue.length },
     { key: 'today', label: '오늘', color: '#d97706', count: dueToday.length },
-    { key: 'week', label: '이번 주', color: '#2563eb', count: targets.filter((r) => dueOf(r) > today && dueOf(r) <= weekEnd).length },
-    { key: 'later', label: '이후', color: '#16a34a', count: targets.filter((r) => dueOf(r) > weekEnd).length },
-    { key: 'none', label: '미정', color: '#cbd5e1', count: targets.filter((r) => !dueOf(r)).length },
+    { key: 'week', label: '이번 주', color: '#2563eb', count: dashTargets.filter((r) => dueOf(r) > today && dueOf(r) <= weekEnd).length },
+    { key: 'later', label: '이후', color: '#16a34a', count: dashTargets.filter((r) => dueOf(r) > weekEnd).length },
+    { key: 'none', label: '미정', color: '#cbd5e1', count: dashTargets.filter((r) => !dueOf(r)).length },
   ];
   const dueTotal = dueBuckets.reduce((sum, b) => sum + b.count, 0);
   let donutAcc = 0;
@@ -1043,7 +1057,7 @@ export default function CrmPage() {
     d.setDate(1);
     d.setMonth(d.getMonth() - (5 - i));
     const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const list = rowsOf('contracts').filter((r) => contractDateOf(r).slice(0, 7) === key);
+    const list = dashContracts.filter((r) => contractDateOf(r).slice(0, 7) === key);
     return {
       key,
       label: `${d.getMonth() + 1}월`,
@@ -1052,7 +1066,7 @@ export default function CrmPage() {
     };
   });
   const maxMonthCount = Math.max(1, ...monthRows.map((r) => r.count));
-  const recentRecords = [...rowsOf('records')]
+  const recentRecords = [...dashRecords]
     .sort((a, b) => String(b.props['날짜'] || b.lastEdited || '').localeCompare(String(a.props['날짜'] || a.lastEdited || '')))
     .slice(0, 5);
   const shortWon = (n) => (n >= 100000000 ? `${(n / 100000000).toFixed(1)}억` : n >= 10000 ? `${Math.round(n / 10000).toLocaleString('ko-KR')}만` : won(n));
@@ -1075,18 +1089,21 @@ export default function CrmPage() {
   const dashboard = (
     <>
       <div className="gw-crm-dash">
-        {stat('전체 업체', `${targets.length}곳`, () => { goTargets(''); setStageFilter(''); }, !dueFilter && !stageFilter)}
+        {stat('전체 업체', `${dashTargets.length}곳`, () => { goTargets(''); setStageFilter(''); }, !dueFilter && !stageFilter)}
         {stat('연락 지연', `${overdue.length}곳`, () => goTargets('overdue'), dueFilter === 'overdue', overdue.length > 0)}
         {stat('오늘 연락', `${dueToday.length}곳`, () => goTargets('today'), dueFilter === 'today')}
         {stat('이번 주 연락', `${dueWeek.length}곳`, () => goTargets('week'), dueFilter === 'week')}
         {stat('예상 금액', won(expectedSum), () => { goTargets(''); setSort('amount'); }, false)}
-        {stat('계약', `${rowsOf('contracts').length}건 · ${won(contractSum)}`, () => goView('contracts'), false)}
+        {stat('계약', `${dashContracts.length}건 · ${won(contractSum)}`, () => goView('contracts'), false)}
         {stat('계약 완료율', `${doneRate}% (${doneCount}곳)`, () => { goTargets(''); setStageFilter('계약 완료'); }, stageFilter === '계약 완료')}
       </div>
+      {excludedCount > 0 && (
+        <p style={{ margin: '4px 2px 10px', fontSize: 12, color: '#64748b' }}>예시·테스트 데이터와 계약 상태가 없는 건 {excludedCount}건은 집계에서 제외했습니다.</p>
+      )}
       <div className="gw-crm-charts">
         <section className="gw-crm-chart" aria-label="단계별 업체 수">
-          <h3>단계별 업체 수 · 전체 {targets.length}곳</h3>
-          {targets.length ? stageRows.map((r) => barRow(r.stage, r.count, maxStageCount, r.color, `${r.count}곳`,
+          <h3>단계별 업체 수 · 전체 {dashTargets.length}곳</h3>
+          {dashTargets.length ? stageRows.map((r) => barRow(r.stage, r.count, maxStageCount, r.color, `${r.count}곳`,
             r.unknown ? null : () => { goTargets(''); setStageFilter(stageFilter === r.stage ? '' : r.stage); }, stageFilter === r.stage))
             : <div className="gw-crm-chart-empty">업체가 없습니다.</div>}
         </section>
@@ -1096,7 +1113,7 @@ export default function CrmPage() {
             : <div className="gw-crm-chart-empty">예상 금액이 없습니다.</div>}
         </section>
         <section className="gw-crm-chart" aria-label="담당자별 진행현황">
-          <h3>담당자별 진행현황 · 전체 {targets.length}곳 · {shortWon(expectedSum)}</h3>
+          <h3>담당자별 진행현황 · 전체 {dashTargets.length}곳 · {shortWon(expectedSum)}</h3>
           {assigneeRows.length ? assigneeRows.map((r) => (
             <div key={r.label} className="gw-crm-asg">
               <div className="gw-crm-asg-head">
@@ -1140,7 +1157,7 @@ export default function CrmPage() {
         </section>
         <section className="gw-crm-chart" aria-label="월별 계약">
           <h3>월별 계약 (최근 6개월)</h3>
-          {rowsOf('contracts').length ? (
+          {dashContracts.length ? (
             <div className="gw-crm-months">
               {monthRows.map((r) => (
                 <div key={r.key} className="gw-crm-month" title={`${r.key} ${r.count}건 · ${won(r.amount)}`}>
