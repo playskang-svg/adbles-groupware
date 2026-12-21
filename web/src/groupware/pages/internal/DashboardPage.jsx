@@ -26,16 +26,16 @@ function DashboardQuickBar() {
   const talk = useTalkUnreadShared();
   const badge = (n) => n > 0 && <b className="gw-quick-badge">{n > 99 ? '99+' : n}</b>;
   return (
-    <section className="gw-quickwrap" aria-label="메일·회의실·영업관리 바로가기">
+    <section className="gw-quickwrap" aria-label="메일·커뮤니케이션·영업관리 바로가기">
       <div className="gw-quickbar">
         <Link className="gw-quick gw-quick--mail" to="/webmail" aria-label={mail > 0 ? `메일, 안 읽은 메일 ${mail}통` : '메일'}>
           <span className="gw-quick-icon"><QuickIcon kind="mail" /></span>
           <span className="gw-quick-text"><strong>메일</strong><small>{mail > 0 ? `안 읽은 메일 ${mail}통` : '개인메일 · 공용메일'}</small></span>
           {badge(mail)}
         </Link>
-        <Link className="gw-quick gw-quick--talk" to="/talk" aria-label={talk > 0 ? `회의실, 안 읽은 메시지 ${talk}개` : '회의실'}>
+        <Link className="gw-quick gw-quick--talk" to="/talk" aria-label={talk > 0 ? `커뮤니케이션, 안 읽은 메시지 ${talk}개` : '커뮤니케이션'}>
           <span className="gw-quick-icon"><QuickIcon kind="talk" /></span>
-          <span className="gw-quick-text"><strong>회의실</strong><small>{talk > 0 ? `안 읽은 메시지 ${talk}개` : '1:1·그룹 회의'}</small></span>
+          <span className="gw-quick-text"><strong>커뮤니케이션</strong><small>{talk > 0 ? `안 읽은 메시지 ${talk}개` : '1:1·그룹 대화'}</small></span>
           {badge(talk)}
         </Link>
         <Link className="gw-quick gw-quick--crm" to="/crm" aria-label="영업관리">
