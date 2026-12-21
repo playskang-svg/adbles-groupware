@@ -16,7 +16,7 @@ export const AI_ROSTER = [
   ['claude','제휴','claude@adbles.com','ai-ops','제휴 업무 전담','psaksg','ai','employee',9,[]],
   ['jaegyeong','재경이','jaegyeong@adbles.com','ai-ops','AI 직원 · 재경 업무','psaksg','ai','employee',10,[]],
   ['newnei','뉴네이','newnei@adbles.com','marketing-team','AI 직원 · 마케팅','psaksg','ai','employee',11,[]],
-  ['mimatching','홍보','mimatching@gmail.com','ai-ops','홍보·확산 전담','psaksg','ai','employee',12,[]],
+  ['mimatching','마케팅','mimatching@gmail.com','ai-ops','콘텐츠 개발 및 마케팅·유입 전담','psaksg','ai','employee',12,[]],
   ['sgk','수익','sgk@gmail.com','ai-ops','수익화 전담','psaksg','ai','employee',13,[]],
   ['gue','구에','ai-gue@adbles.com','ai-ops','구글에이전트 · 구글 생태계 연동·분석·지원','psaksg','ai','employee',14,[]],
 ].map(([login_id,name,email,dept,role_label,manager_login_id,member_type,role,org_sort,alt_emails]) =>
