@@ -32,7 +32,7 @@ function labelForRoute(pathname, search) {
   if (pathname.startsWith('/posts/new')) return '게시글 작성';
   if (pathname.startsWith('/posts/')) return '게시글 상세';
   if (pathname.startsWith('/webmail')) return '웹메일';
-  if (pathname.startsWith('/talk')) return '그룹톡';
+  if (pathname.startsWith('/talk')) return '회의실';
   if (pathname.startsWith('/letters')) return '사내레터';
   if (pathname.startsWith('/organization')) return '조직도';
   if (pathname.startsWith('/profile')) return '내 프로필';
@@ -407,7 +407,7 @@ function RouteBar() {
 
 // 상단 맨 위 소통 바로가기: 이메일·그룹톡(2026-12-18 대표 지시). 글자가 있는 버튼이라 무엇인지 바로 보이고,
 // 안 읽은 메일·메시지 수를 빨간 숫자로 보여 준다. 데스크탑은 날씨 옆, 좁은 화면은 오른쪽 도구 줄 맨 앞.
-const COMM_ITEMS = [['/webmail', 'mail', '이메일'], ['/talk', 'talk', '그룹톡'], ['/letters', 'letter', '사내레터']];
+const COMM_ITEMS = [['/webmail', 'mail', '이메일'], ['/talk', 'talk', '회의실'], ['/letters', 'letter', '사내레터']];
 
 function CommIcon({ kind }) {
   if (kind === 'crm') {
@@ -425,7 +425,7 @@ function CommIcon({ kind }) {
 function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
   const location = useLocation();
   return (
-    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·그룹톡·사내레터·영업관리 바로가기' : '이메일·그룹톡·사내레터 바로가기'}>
+    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·회의실·사내레터·영업관리 바로가기' : '이메일·회의실·사내레터 바로가기'}>
       {COMM_ITEMS.map(([to, kind, label]) => {
         const n = kind === 'mail' ? webmail : kind === 'letter' ? letter : talk;
         const what = kind === 'mail' ? '메일' : kind === 'letter' ? '레터' : '메시지';
@@ -491,15 +491,15 @@ function TopPresence() {
       {open && (
         <div className="gw-toppresence-panel" role="menu" aria-label="현재 접속자">
           <p className="gw-toppresence-head">현재 접속자 {people.length}명</p>
-          <p className="gw-toppresence-hint">이름을 누르면 그룹톡 대화가 열립니다.</p>
+          <p className="gw-toppresence-hint">이름을 누르면 1:1 회의실이 열립니다.</p>
           {people.length === 0 && <p className="gw-toppresence-empty">접속 중인 직원이 없습니다.</p>}
           <ul>
             {people.map((person) => (
               <li key={person.profile_id} className={person.is_me ? 'is-me' : undefined}>
                 <button
                   type="button" disabled={person.is_me} className="gw-toppresence-person"
-                  title={person.is_me ? undefined : `${person.display_name}님과 그룹톡 대화하기`}
-                  aria-label={person.is_me ? `${person.display_name} (나)` : `${person.display_name}님과 그룹톡 대화하기`}
+                  title={person.is_me ? undefined : `${person.display_name}님과 1:1 회의하기`}
+                  aria-label={person.is_me ? `${person.display_name} (나)` : `${person.display_name}님과 1:1 회의하기`}
                   onClick={() => go(`/talk?with=${encodeURIComponent(person.profile_id)}`)}
                 >
                   <span className="gw-online-peek-dot" aria-hidden="true" />
@@ -510,10 +510,10 @@ function TopPresence() {
                   <>
                     <button
                       type="button" className="gw-toppresence-action"
-                      title={`${person.display_name}님과 그룹톡 대화하기`}
-                      aria-label={`${person.display_name}님과 그룹톡 대화하기`}
+                      title={`${person.display_name}님과 1:1 회의하기`}
+                      aria-label={`${person.display_name}님과 1:1 회의하기`}
                       onClick={() => go(`/talk?with=${encodeURIComponent(person.profile_id)}`)}
-                    >톡</button>
+                    >회의</button>
                     <button
                       type="button" className="gw-toppresence-action"
                       title={`${person.display_name}님에게 사내레터 보내기`}
