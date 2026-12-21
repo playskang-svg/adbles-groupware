@@ -33,12 +33,30 @@ export function ensureAiTeam(env) {
   return ensured;
 }
 
+// 명부·조직이 바뀌면 이 값을 올린다. 값이 같으면 시딩을 건너뛴다.
+// (예전에는 새 isolate마다 명부 14명을 전부 다시 맞추느라 D1 질의 100여 개가
+//  순차로 돌아 로그인 응답이 10초 넘게 걸렸다 — 2026-12-21 로그인 멈춤 원인)
+const SEED_VERSION = '2026-12-21-v2-14';
+
 async function addColumnIfMissing(env, table, column, ddl) {
   const cols = await all(env, `PRAGMA table_info(${table})`);
   if (!cols.some((c) => c.name === column)) await run(env, `ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 }
 
 async function doEnsure(env) {
+  await run(env, 'CREATE TABLE IF NOT EXISTS ai_team_meta (key TEXT PRIMARY KEY, value TEXT)');
+  const marker = await first(env, "SELECT value FROM ai_team_meta WHERE key='seed_version'");
+  if (marker?.value === SEED_VERSION) return null;
+  if (!marker) {
+    // 표시가 생기기 전에 이미 시딩된 운영 DB는 명부 인원만 확인하고 표시를 남긴다.
+    try {
+      const c = await first(env, 'SELECT COUNT(*) AS c FROM profiles WHERE login_id IS NOT NULL');
+      if ((c?.c ?? 0) >= AI_ROSTER.length) {
+        await run(env, "INSERT OR IGNORE INTO ai_team_meta (key,value) VALUES ('seed_version',?)", SEED_VERSION);
+        return null;
+      }
+    } catch { /* login_id 열이 아직 없으면 아래 전체 시딩으로 간다 */ }
+  }
   await run(env, `CREATE TABLE IF NOT EXISTS api_tokens (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL DEFAULT 'AI API 토큰', token_hash TEXT NOT NULL UNIQUE,
@@ -126,6 +144,9 @@ async function doEnsure(env) {
     }
   }
   await batch(env, writes);
+  await run(env,
+    "INSERT INTO ai_team_meta (key,value) VALUES ('seed_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    SEED_VERSION);
   return ids;
 }
 

@@ -3,7 +3,8 @@
 import { first, batch, stmt, uuid } from '../lib/db.js';
 
 export const THROTTLE_MS = 120_000;      // 같은 사용자의 D1 갱신 최소 간격
-export const ONLINE_WINDOW_MS = 300_000; // 소켓 없이 하트비트만 있을 때 "접속 중"으로 보는 기간(3분→5분: 쓰기 간격 반영)
+export const ONLINE_WINDOW_MS = 300_000;
+export const AI_ONLINE_WINDOW_MS = 35 * 60_000; // AI 상주: 30분 주기 heartbeat 기준 접속으로 보는 기간
 const SAME_VISIT_MS = 12 * 60_000;       // 이보다 오래 끊겼으면 새 로그인 이력 한 줄
 
 export async function touchPresenceRow(env, userId, userAgent = null, force = false) {

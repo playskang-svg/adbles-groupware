@@ -4,7 +4,7 @@ import { fail } from '../lib/http.js';
 import { all, first, nowIso, placeholders } from '../lib/db.js';
 import { requireMember, requireRole, getEffectiveRole, sha256Hex } from '../lib/auth.js';
 import { hubStub, onlineUserIds } from '../do/hub-client.js';
-import { touchPresenceRow, ONLINE_WINDOW_MS } from '../do/presence-db.js';
+import { touchPresenceRow, ONLINE_WINDOW_MS, AI_ONLINE_WINDOW_MS } from '../do/presence-db.js';
 import { register as registerChat } from './chat.js';
 
 // 표시 이름: 원본 get_online_profiles 와 같은 우선순위(preferred_name → full_name → name).
@@ -62,6 +62,9 @@ export function register(router) {
     const since = new Date(Date.now() - ONLINE_WINDOW_MS).toISOString();
     // 소켓 없이 하트비트만 보내는 접속(폴백)도 포함한다.
     for (const r of await all(ctx.env, "SELECT id FROM profiles WHERE last_seen_at>? AND membership_status='approved'", since)) ids.add(r.id);
+    // AI 상주 구성원은 heartbeat 주기(30분)에 맞춰 더 길게 접속으로 본다.
+    const aiSince = new Date(Date.now() - AI_ONLINE_WINDOW_MS).toISOString();
+    for (const r of await all(ctx.env, "SELECT id FROM profiles WHERE last_seen_at>? AND membership_status='approved' AND member_type='ai'", aiSince)) ids.add(r.id);
     if (!ids.size) return [];
     const list = [...ids].slice(0, 90);
     const rows = await all(ctx.env,
@@ -79,12 +82,13 @@ export function register(router) {
     const since = Date.now() - ONLINE_WINDOW_MS;
     const rows = await all(ctx.env,
       `SELECT p.id AS profile_id, ${DISPLAY} AS display_name, d.name AS department_name, p.employee_number,
-              p.last_seen_at,
+              p.last_seen_at, p.member_type,
               (SELECT MAX(e.signed_in_at) FROM login_events e WHERE e.profile_id=p.id) AS last_signed_in_at
          FROM profiles p LEFT JOIN departments d ON d.id=p.department_id
         WHERE p.membership_status='approved'`);
     return rows.map((r) => {
-      const is_online = live.has(r.profile_id) || (!!r.last_seen_at && Date.parse(r.last_seen_at) > since);
+      const windowMs = r.member_type === 'ai' ? AI_ONLINE_WINDOW_MS : ONLINE_WINDOW_MS;
+      const is_online = live.has(r.profile_id) || (!!r.last_seen_at && Date.parse(r.last_seen_at) > Date.now() - windowMs);
       return { ...r, last_seen_at: live.has(r.profile_id) ? nowIso() : r.last_seen_at, is_online };
     }).sort((a, b) => (b.is_online - a.is_online) || String(b.last_seen_at || '').localeCompare(String(a.last_seen_at || ''))
       || a.display_name.localeCompare(b.display_name, 'ko'));
