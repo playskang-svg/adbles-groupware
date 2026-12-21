@@ -44,6 +44,12 @@ function labelForApi(method, pathname, body) {
   if (/^\/api\/gw\/ai\/chat\/rooms\/[^/]+\/messages$/.test(pathname)) return 'AI 회의실 메시지 조회';
   if (/^\/api\/gw\/ai\/chat\/rooms\/[^/]+\/meeting$/.test(pathname)) return 'AI 회의 상태 변경';
   if (pathname === '/api/gw/ai/chat/messages') return 'AI 회의실 메시지 발송';
+  if (pathname.includes('/work-orders')) {
+    if (pathname.includes('/comments')) return '작업지시서 댓글 작성';
+    if (m === 'POST') return '작업지시서 등록';
+    if (m === 'PATCH') return '작업지시서 상태·담당 변경';
+    return '작업지시서 조회';
+  }
   if (pathname.startsWith('/api/gw/ai/')) return `AI 활동 (${m} ${pathname.replace(/^\/api\/gw/, '')})`;
   if (pathname.startsWith('/api/gw/crm/prospects/transfer')) return '조사대상 업체관리 넘기기';
   if (pathname.startsWith('/api/gw/crm/prospects/import')) return '조사대상 CSV·엑셀 업로드';
