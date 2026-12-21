@@ -5,6 +5,7 @@ import { fail } from '../lib/http.js';
 import { createSession, requireMember, requireRole, sha256Hex } from '../lib/auth.js';
 import { aiOrgDirectory, ensureAiTeam } from '../lib/aiTeam.js';
 import { pushToUser } from '../do/hub-client.js';
+import { touchPresenceRow } from '../do/presence-db.js';
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 
@@ -35,8 +36,16 @@ export function register(router) {
     await run(ctx.env, 'UPDATE api_tokens SET last_used_at=? WHERE id=?', nowIso(), row.id);
     const user = await first(ctx.env, 'SELECT id,email FROM users WHERE id=?', profile.id);
     const session = await createSession(ctx.env, user.id, ctx.request.headers.get('User-Agent') || 'ai-api');
+    await touchPresenceRow(ctx.env, user.id, 'ai-api-login', true).catch(() => {});
     return { user: { id: user.id, email: user.email, login_id: profile.login_id, display_name: profile.display_name },
              session: { access_token: session.token, token_type: 'bearer', expires_at: session.expires_at } };
+  });
+
+  // 상주 heartbeat: 주기적으로 호출하면 접속자 목록에 계속 보인다.
+  router.add('POST', '/api/gw/ai/presence', async (ctx) => {
+    const { user } = await requireMember(ctx);
+    await touchPresenceRow(ctx.env, user.id, 'ai-heartbeat', true);
+    return { online: true, at: nowIso() };
   });
 
   router.add('GET', '/api/gw/ai/me', async (ctx) => {

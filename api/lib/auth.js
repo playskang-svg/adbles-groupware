@@ -1,5 +1,6 @@
 import { first, run, nowIso, uuid } from './db.js';
 import { fail } from './http.js';
+import { touchPresenceRow } from '../do/presence-db.js';
 
 const enc = new TextEncoder();
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -74,6 +75,8 @@ export async function currentUser(ctx) {
     if (apiRow) {
       ctx._user = { id: apiRow.id, email: apiRow.email };
       ctx.execCtx?.waitUntil?.(run(ctx.env, 'UPDATE api_tokens SET last_used_at=? WHERE id=?', nowIso(), apiRow.api_token_id).catch(() => {}));
+      // AI 토큰 인증도 접속으로 잡는다(접속자 목록 표시). 쓰기는 2분 스로틀.
+      ctx.execCtx?.waitUntil?.(touchPresenceRow(ctx.env, apiRow.id, 'ai-api').catch(() => {}));
       return ctx._user;
     }
   } catch { /* api_tokens 테이블이 아직 없으면 세션만으로 판단한다 */ }
