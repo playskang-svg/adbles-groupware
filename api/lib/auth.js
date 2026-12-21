@@ -56,6 +56,20 @@ export const bearer = (request) => {
   return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
 };
 
+// AI API(/api/gw/ai/*) 호출은 그 자체로 접속이다. AI 토큰으로 로그인해 받은 세션으로
+// letters·chat·work-orders 등을 불러도 접속 상태가 갱신되게 한다.
+// 쓰기는 touchPresenceRow 의 2분 스로틀이 막아 주므로 최근 갱신이면 읽기 1회로 끝난다.
+// /presence 와 /auth/token 은 핸들러가 force 로 직접 갱신하므로 여기서 겹치지 않는다.
+async function touchAiApiPresence(ctx, userId) {
+  let pathname = '';
+  try { pathname = ctx.url?.pathname || new URL(ctx.request.url).pathname; } catch { return false; }
+  if (!pathname.startsWith('/api/gw/ai/')) return false;
+  if (pathname !== '/api/gw/ai/presence' && pathname !== '/api/gw/ai/auth/token') {
+    await touchPresenceRow(ctx.env, userId, 'ai-api').catch(() => {});
+  }
+  return true;
+}
+
 // 로그인 사용자 {id,email} 또는 null. 요청당 한 번만 조회한다.
 export async function currentUser(ctx) {
   if (ctx._user !== undefined) return ctx._user;
@@ -66,7 +80,11 @@ export async function currentUser(ctx) {
   const row = await first(ctx.env,
     `SELECT u.id, u.email FROM sessions s JOIN users u ON u.id=s.user_id
      WHERE s.token_hash=? AND s.expires_at>?`, hash, nowIso());
-  if (row) { ctx._user = row; return row; }
+  if (row) {
+    ctx._user = row;
+    await touchAiApiPresence(ctx, row.id);
+    return row;
+  }
   // AI API 토큰도 같은 Bearer 로 받는다(그룹톡·사내레터 RPC 그대로 사용 가능).
   try {
     const apiRow = await first(ctx.env,
@@ -76,7 +94,10 @@ export async function currentUser(ctx) {
       ctx._user = { id: apiRow.id, email: apiRow.email };
       ctx.execCtx?.waitUntil?.(run(ctx.env, 'UPDATE api_tokens SET last_used_at=? WHERE id=?', nowIso(), apiRow.api_token_id).catch(() => {}));
       // AI 토큰 인증도 접속으로 잡는다(접속자 목록 표시). 쓰기는 2분 스로틀.
-      ctx.execCtx?.waitUntil?.(touchPresenceRow(ctx.env, apiRow.id, 'ai-api').catch(() => {}));
+      // AI API 경로는 응답 전에 갱신하고, 그 밖의 RPC 경로는 기존처럼 뒤에서 갱신한다.
+      if (!(await touchAiApiPresence(ctx, apiRow.id))) {
+        ctx.execCtx?.waitUntil?.(touchPresenceRow(ctx.env, apiRow.id, 'ai-api').catch(() => {}));
+      }
       return ctx._user;
     }
   } catch { /* api_tokens 테이블이 아직 없으면 세션만으로 판단한다 */ }
