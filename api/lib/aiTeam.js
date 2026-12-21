@@ -7,7 +7,7 @@ export const AI_ROSTER = [
   // login_id, 이름, 이메일, 부서코드, 역할표시, 상위 login_id, 구분, 권한역할, 순서
   ['kangseokgi','강석기','kangseokgi@adbles.com','executive','CEO · 개발본부 전무이사(겸직)',null,'human','super_admin',1,['sk@adbles.com']],
   ['choihakgyu','최학규','choihakgyu@adbles.com','executive','상무이사 · 관리자','kangseokgi','human','admin',2,['hk@adbles.com']],
-  ['psaksg','총괄 AI','psaksg@gmail.com','ai-ops','AI운영 총괄','choihakgyu','ai','team_lead',3,[]],
+  ['psaksg','용가리','psaksg@gmail.com','ai-ops','AI운영 총괄','choihakgyu','ai','team_lead',3,[]],
   ['jindallae','진달래','jindallae@adbles.com','ai-ops','대표님 비서 · 전달/기록','psaksg','ai','employee',4,[]],
   ['play','플레이','play@adbles.com','marketing-team','AI 직원 · 마케팅','psaksg','ai','employee',5,[]],
   ['adi','애디','adi@adbles.com','dev-hq','AI 직원 · 개발','psaksg','ai','employee',6,[]],
@@ -37,7 +37,7 @@ export function ensureAiTeam(env) {
 // 명부·조직이 바뀌면 이 값을 올린다. 값이 같으면 시딩을 건너뛴다.
 // (예전에는 새 isolate마다 명부 전원을 전부 다시 맞추느라 D1 질의 100여 개가
 //  순차로 돌아 로그인 응답이 10초 넘게 걸렸다 — 2026-12-21 로그인 멈춤 원인)
-const SEED_VERSION = '2026-12-21-v3-15';
+const SEED_VERSION = '2026-12-22-v4-yonggari';
 
 async function addColumnIfMissing(env, table, column, ddl) {
   const cols = await all(env, `PRAGMA table_info(${table})`);
@@ -145,6 +145,8 @@ async function doEnsure(env) {
     }
   }
   await batch(env, writes);
+  // 표시명 변경(총괄 AI→용가리)이 preferred_name에 가려지지 않게 비운다.
+  try { await run(env, "UPDATE profiles SET preferred_name=NULL WHERE lower(login_id)='psaksg'"); } catch { /* 열이 없으면 무시 */ }
   await run(env,
     "INSERT INTO ai_team_meta (key,value) VALUES ('seed_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
     SEED_VERSION);
