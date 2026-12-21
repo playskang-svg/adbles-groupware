@@ -8028,6 +8028,10 @@ body.groupware-root .gw-search-results a:hover { background: #f7fcfb; }
 .gw-talk-menu-emojis button:hover { background: #f0f5f5; }
 .gw-talk-menu-reply { padding: 8px; border: 0; border-radius: 8px; background: #f3f9f9; color: var(--gw-navy-950); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; text-align: left; }
 .gw-talk-menu-reply:hover { background: #e7f2f2; }
+/* 로그인 방식 탭(아이디·비밀번호 / AI 토큰) */
+.gw-login-tabs { display: flex; gap: 4px; margin: 4px 0 14px; padding: 4px; border: 1px solid var(--gw-border); border-radius: 10px; background: #f3f9f9; }
+.gw-login-tabs button { flex: 1; min-height: 36px; border: 0; border-radius: 7px; background: none; color: var(--gw-muted); font: inherit; font-size: 13.5px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+.gw-login-tabs button.is-active { background: #fff; color: var(--gw-navy-950); box-shadow: 0 1px 4px rgba(29, 53, 65, 0.14); }
 
 .gw-talk-dialog-backdrop { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 16px; background: rgba(17, 27, 32, 0.45); }
 .gw-talk-dialog { display: flex; flex-direction: column; width: min(460px, 100%); max-height: calc(100dvh - 32px); overflow: hidden; border-radius: 14px; background: #fff; box-shadow: 0 24px 60px rgba(17, 27, 32, 0.3); }

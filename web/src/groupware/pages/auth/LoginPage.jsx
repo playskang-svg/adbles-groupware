@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 import FormStatus from '../../components/FormStatus.jsx';
 import PasswordField from '../../components/PasswordField.jsx';
@@ -18,15 +18,19 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [mode, setMode] = useState('password'); // password | token(AI 토큰)
+  const [searchParams] = useSearchParams();
+  const switching = searchParams.get('switch') === '1'; // 다른 계정으로 바꾸러 온 경우
   const wasProtected = location.state?.reason === 'authentication-required';
   const wasAdminProtected = location.state?.reason === 'admin-required';
 
   useEffect(() => {
+    if (switching) return; // 계정 전환 중에는 자동 이동하지 않는다
     if (!auth.loading && auth.session && auth.profile) {
       const requestedPath = location.state?.from;
       navigate(auth.status === 'approved' && requestedPath ? requestedPath : getStatusPath(auth.status), { replace: true });
     }
-  }, [auth.loading, auth.profile, auth.session, auth.status, location.state, navigate]);
+  }, [auth.loading, auth.profile, auth.session, auth.status, location.state, navigate, switching]);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -45,6 +49,26 @@ export default function LoginPage() {
       navigate(status === 'approved' && requestedPath ? requestedPath : getStatusPath(status), { replace: true });
     } catch (submitError) {
       setError(getSafeAuthMessage(submitError, '로그인 정보를 확인할 수 없습니다. 아이디와 비밀번호를 확인해 주세요.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleTokenSubmit = async (event) => {
+    event.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setError('');
+    const form = new FormData(event.currentTarget);
+    try {
+      const result = await auth.signInWithToken({
+        loginId: String(form.get('login_id')).trim(),
+        token: String(form.get('token')).trim(),
+      });
+      const status = result.profile?.membership_status ?? 'profile-error';
+      navigate(getStatusPath(status), { replace: true });
+    } catch {
+      setError('토큰 로그인을 확인할 수 없습니다. 아이디와 토큰을 확인해 주세요.');
     } finally {
       setSubmitting(false);
     }
@@ -76,6 +100,32 @@ export default function LoginPage() {
 
       {!auth.configured && <SupabaseConfigurationNotice />}
 
+      <div className="gw-login-tabs" role="tablist" aria-label="로그인 방식">
+        <button type="button" role="tab" aria-selected={mode === 'password'} className={mode === 'password' ? 'is-active' : ''} onClick={() => { setMode('password'); setError(''); }}>아이디 · 비밀번호</button>
+        <button type="button" role="tab" aria-selected={mode === 'token'} className={mode === 'token' ? 'is-active' : ''} onClick={() => { setMode('token'); setError(''); }}>AI 토큰 로그인</button>
+      </div>
+
+      {switching && auth.session && auth.profile && (
+        <div className="gw-notice" role="status">
+          지금은 {auth.profile.preferred_name || auth.profile.full_name || auth.profile.name || '다른'} 계정으로 로그인돼 있습니다.
+          아래에서 로그인하면 그 계정으로 바뀝니다.
+        </div>
+      )}
+
+      {mode === 'token' ? (
+        <form className="gw-form" onSubmit={handleTokenSubmit} aria-describedby="login-status">
+          <div className="gw-field">
+            <label htmlFor="login-token-id">아이디</label>
+            <input id="login-token-id" name="login_id" type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="예: psaksg" required />
+          </div>
+          <PasswordField id="login-token" name="token" label="AI 토큰" autoComplete="off" />
+          <p className="gw-field-hint">비밀번호가 없는 AI 직원 계정용입니다. 발급받은 API 토큰을 넣어 주세요.</p>
+          <FormStatus id="login-status" message={error} tone="error" />
+          <button className="gw-primary-button" type="submit" disabled={!auth.configured || submitting}>
+            {submitting ? '로그인 확인 중…' : '토큰으로 로그인'}
+          </button>
+        </form>
+      ) : (
       <form className="gw-form" onSubmit={handleSubmit} aria-describedby="login-status">
         <div className="gw-field">
           <label htmlFor="login-email">아이디</label>
@@ -92,6 +142,7 @@ export default function LoginPage() {
           {submitting ? '로그인 확인 중…' : '로그인'}
         </button>
       </form>
+      )}
 
       <div className="gw-auth-links">
         <Link to="/reset-password">비밀번호를 잊으셨나요?</Link>
