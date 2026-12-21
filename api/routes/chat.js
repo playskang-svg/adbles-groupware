@@ -48,6 +48,67 @@ async function setMeetingStatus(env, roomId, status) {
      WHERE id=?`, status, status, now, status, now, status, roomId);
 }
 
+
+// 답장·이모지 반응: 배포가 마이그레이션을 적용하지 않으므로 열·표를 멱등하게 만든다(기존 데이터 그대로).
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+let replyColumnsReady = null;
+function ensureReplyColumns(env) {
+  if (!replyColumnsReady) {
+    replyColumnsReady = (async () => {
+      const cols = await all(env, 'PRAGMA table_info(chat_messages)');
+      if (!cols.some((c) => c.name === 'reply_to_id')) await run(env, 'ALTER TABLE chat_messages ADD COLUMN reply_to_id TEXT');
+      await run(env, `CREATE TABLE IF NOT EXISTS chat_message_reactions (
+        message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        emoji TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (message_id, user_id, emoji))`);
+      await run(env, 'CREATE INDEX IF NOT EXISTS chat_reactions_message_idx ON chat_message_reactions(message_id)');
+    })().catch((e) => { replyColumnsReady = null; throw e; });
+  }
+  return replyColumnsReady;
+}
+
+// 답장 원글 인용 모양. 같은 방 글만 답장할 수 있다.
+async function replyQuote(env, roomId, replyToId) {
+  if (!replyToId) return null;
+  const row = await first(env,
+    `SELECT c.id, c.sender_id, c.content, c.attachment_name, ${DISPLAY} AS sender_name
+       FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
+      WHERE c.id=? AND c.room_id=?`, String(replyToId), roomId);
+  if (!row) fail(400, '답장할 원글을 찾을 수 없습니다.', 'reply_not_found');
+  return { id: row.id, sender_id: row.sender_id, sender_name: row.sender_name || '',
+           content: row.attachment_name ? `📎 ${row.attachment_name}` : [...row.content].slice(0, 120).join('') };
+}
+
+// 메시지 묶음의 인용·반응을 한 번에 붙인다.
+async function decorateMessages(env, rows, userId) {
+  await ensureReplyColumns(env);
+  const quoteIds = [...new Set(rows.map((r) => r.reply_to_id).filter(Boolean))];
+  const quotes = new Map();
+  if (quoteIds.length) {
+    const found = await all(env,
+      `SELECT c.id, c.sender_id, c.content, c.attachment_name, ${DISPLAY} AS sender_name
+         FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
+        WHERE c.id IN (${placeholders(quoteIds.length)})`, ...quoteIds);
+    for (const q of found) quotes.set(q.id, { id: q.id, sender_id: q.sender_id, sender_name: q.sender_name || '',
+      content: q.attachment_name ? `📎 ${q.attachment_name}` : [...q.content].slice(0, 120).join('') });
+  }
+  const reactions = new Map();
+  if (rows.length) {
+    const found = await all(env,
+      `SELECT message_id, emoji, COUNT(*) AS n, SUM(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS mine
+         FROM chat_message_reactions WHERE message_id IN (${placeholders(rows.length)})
+        GROUP BY message_id, emoji ORDER BY MIN(created_at)`, userId, ...rows.map((r) => r.id));
+    for (const r of found) {
+      if (!reactions.has(r.message_id)) reactions.set(r.message_id, []);
+      reactions.get(r.message_id).push({ emoji: r.emoji, count: r.n, mine: Boolean(r.mine) });
+    }
+  }
+  return rows.map((r) => ({ ...r, reply_to: r.reply_to_id ? (quotes.get(r.reply_to_id) || null) : null,
+                            reactions: reactions.get(r.id) || [] }));
+}
+
 // 저장소 키는 밖으로 내보내지 않는다. 첨부는 이름·종류·크기만 알려 주고, 받는 것은 /chat/file?id= 로만 한다.
 const toMsg = (r, senderName) => {
   if (!r) return r;
@@ -121,14 +182,17 @@ async function deliver(ctx, user, roomId, row) {
   const { env } = ctx;
   const name = await senderName(env, user.id);
   const att = row.attachment_key ? { name: row.attachment_name } : null;
+  await ensureReplyColumns(env);
   await batch(env, [
-    stmt(env, `INSERT INTO chat_messages (id,room_id,sender_id,content,created_at,attachment_key,attachment_name,attachment_type,attachment_size)
-               VALUES (?,?,?,?,?,?,?,?,?)`, row.id, roomId, user.id, row.content, row.created_at,
-      row.attachment_key ?? null, row.attachment_name ?? null, row.attachment_type ?? null, row.attachment_size ?? null),
+    stmt(env, `INSERT INTO chat_messages (id,room_id,sender_id,content,created_at,attachment_key,attachment_name,attachment_type,attachment_size,reply_to_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?)`, row.id, roomId, user.id, row.content, row.created_at,
+      row.attachment_key ?? null, row.attachment_name ?? null, row.attachment_type ?? null, row.attachment_size ?? null,
+      row.reply_to_id ?? null),
     stmt(env, 'UPDATE chat_rooms SET last_message_at=?, last_message_preview=? WHERE id=?', row.created_at, preview(row.content, att), roomId),
     stmt(env, 'UPDATE chat_room_members SET last_read_at=? WHERE room_id=? AND user_id=?', row.created_at, roomId, user.id),
   ]);
-  const msg = toMsg({ ...row, room_id: roomId, sender_id: user.id }, name);
+  const msg = { ...toMsg({ ...row, room_id: roomId, sender_id: user.id }, name),
+                reply_to: row.reply_quote ?? null, reactions: [] };
   const others = await all(env, 'SELECT user_id FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
   ctx.execCtx.waitUntil(Promise.all(others.map((o) => pushToUser(env, o.user_id, 'chat_messages', 'INSERT', msg))));
   return msg;
@@ -274,6 +338,7 @@ export function register(router) {
     const { user } = await requireMember(ctx);
     const roomId = String(p.p_room_id || '');
     await assertMemberOf(env, roomId, user.id);
+    await ensureReplyColumns(env);
     const limit = Math.min(Math.max(parseInt(p.p_limit, 10) || 100, 1), 200);
     const beforeId = String(p.p_before_id || '');
     // 가장 최근 limit 건을 시간순으로. p_before_id 를 주면 그 글보다 앞선 내역을 이어서 준다(회의 내역 전체 조회).
@@ -286,7 +351,9 @@ export function register(router) {
       : await all(env,
         `SELECT c.*, ${DISPLAY} AS sender_name FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
           WHERE c.room_id=? ORDER BY c.created_at DESC, c.id DESC LIMIT ?`, roomId, limit);
-    const messages = rows.reverse().map(({ sender_name, ...r }) => toMsg(r, sender_name));
+    await ensureReplyColumns(env);
+    const decorated = await decorateMessages(env, rows.reverse(), user.id);
+    const messages = decorated.map(({ sender_name, ...r }) => ({ ...toMsg(r, sender_name), reply_to: r.reply_to, reactions: r.reactions }));
     // 상대가 어디까지 읽었는지(내 글 옆의 "1" 계산용). 내 것은 뺀다.
     const reads = await all(env, 'SELECT user_id, last_read_at FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
     return { messages, reads };
@@ -301,7 +368,33 @@ export function register(router) {
     if (content.length > MAX_LEN) fail(400, `메시지는 ${MAX_LEN}자까지 보낼 수 있습니다.`, 'message_too_long');
     await assertMemberOf(env, roomId, user.id);
     await assertRate(env, user);
-    return deliver(ctx, user, roomId, { id: uuid(), content, created_at: nowIso() });
+    await ensureReplyColumns(env);
+    const replyToId = String(p.p_reply_to_id || p.p_reply_to || '') || null;
+    const reply_quote = replyToId ? await replyQuote(env, roomId, replyToId) : null;
+    return deliver(ctx, user, roomId, { id: uuid(), content, created_at: nowIso(), reply_to_id: replyToId, reply_quote });
+  });
+
+
+  // 이모지 반응 토글: 같은 이모지를 다시 누르면 취소된다.
+  rpc('chat_toggle_reaction', async (ctx, p) => {
+    const { env } = ctx;
+    const { user } = await requireMember(ctx);
+    const roomId = String(p.p_room_id || '');
+    const messageId = String(p.p_message_id || '');
+    const emoji = String(p.p_emoji || '');
+    if (!REACTION_EMOJIS.includes(emoji)) fail(400, '쓸 수 없는 이모지입니다.', 'invalid_emoji');
+    await assertMemberOf(env, roomId, user.id);
+    await ensureReplyColumns(env);
+    const target = await first(env, 'SELECT id FROM chat_messages WHERE id=? AND room_id=?', messageId, roomId);
+    if (!target) fail(404, '메시지를 찾을 수 없습니다.', 'message_not_found');
+    const mine = await first(env, 'SELECT emoji FROM chat_message_reactions WHERE message_id=? AND user_id=? AND emoji=?', messageId, user.id, emoji);
+    if (mine) await run(env, 'DELETE FROM chat_message_reactions WHERE message_id=? AND user_id=? AND emoji=?', messageId, user.id, emoji);
+    else await run(env, 'INSERT INTO chat_message_reactions (message_id,user_id,emoji,created_at) VALUES (?,?,?,?)', messageId, user.id, emoji, nowIso());
+    const reactionsFor = async (uid) => (await decorateMessages(env, [{ id: messageId, reply_to_id: null }], uid))[0].reactions;
+    const others = await memberIds(env, roomId);
+    ctx.execCtx.waitUntil(Promise.all(others.filter((id) => id !== user.id).map(async (id) =>
+      pushToUser(env, id, 'chat_reactions', 'UPDATE', { room_id: roomId, message_id: messageId, reactions: await reactionsFor(id) }))));
+    return { message_id: messageId, reactions: await reactionsFor(user.id) };
   });
 
   // 방을 열어 보고 있다: 내 읽은 시각을 지금으로.
@@ -336,12 +429,15 @@ export function register(router) {
     if (!type) fail(415, '이 종류의 파일은 보낼 수 없습니다.', 'file_type_not_allowed');
     await assertMemberOf(env, roomId, user.id);
     await assertRate(env, user);
+    await ensureReplyColumns(env);
+    const replyToId = String(ctx.query.reply_to || '') || null;
+    const reply_quote = replyToId ? await replyQuote(env, roomId, replyToId) : null;
 
     const key = `chat/${uuid()}`;
     await store.put(key, request.body, type);
     try {
       return await deliver(ctx, user, roomId, { id: uuid(), content: name, created_at: nowIso(),
-        attachment_key: key, attachment_name: name, attachment_type: type, attachment_size: size });
+        attachment_key: key, attachment_name: name, attachment_type: type, attachment_size: size, reply_to_id: replyToId, reply_quote });
     } catch (e) { await store.del([key]); throw e; }
   });
 

@@ -50,6 +50,66 @@ function ensureMeetingColumns(env) {
   return meetingColumnsReady;
 }
 
+
+// 답장·이모지 반응(chat.js 와 같은 열·표, 멱등 생성).
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+let replyColumnsReady = null;
+function ensureReplyColumns(env) {
+  if (!replyColumnsReady) {
+    replyColumnsReady = (async () => {
+      const cols = await all(env, 'PRAGMA table_info(chat_messages)');
+      if (!cols.some((c) => c.name === 'reply_to_id')) await run(env, 'ALTER TABLE chat_messages ADD COLUMN reply_to_id TEXT');
+      await run(env, `CREATE TABLE IF NOT EXISTS chat_message_reactions (
+        message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        emoji TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (message_id, user_id, emoji))`);
+      await run(env, 'CREATE INDEX IF NOT EXISTS chat_reactions_message_idx ON chat_message_reactions(message_id)');
+    })().catch((e) => { replyColumnsReady = null; throw e; });
+  }
+  return replyColumnsReady;
+}
+
+const quoteShape = (q) => q && ({ id: q.id, sender_id: q.sender_id, sender_name: q.sender_name || '',
+  content: q.attachment_name ? `📎 ${q.attachment_name}` : [...q.content].slice(0, 120).join('') });
+
+async function aiReplyQuote(env, roomId, replyToId) {
+  if (!replyToId) return null;
+  const row = await first(env,
+    `SELECT c.id, c.sender_id, c.content, c.attachment_name, ${CHAT_DISPLAY} AS sender_name
+       FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
+      WHERE c.id=? AND c.room_id=?`, String(replyToId), roomId);
+  if (!row) fail(400, '답장할 원글을 찾을 수 없습니다.', 'reply_not_found');
+  return quoteShape(row);
+}
+
+async function aiDecorateMessages(env, rows, userId) {
+  await ensureReplyColumns(env);
+  const quoteIds = [...new Set(rows.map((r) => r.reply_to_id).filter(Boolean))];
+  const quotes = new Map();
+  if (quoteIds.length) {
+    const found = await all(env,
+      `SELECT c.id, c.sender_id, c.content, c.attachment_name, ${CHAT_DISPLAY} AS sender_name
+         FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
+        WHERE c.id IN (${placeholders(quoteIds.length)})`, ...quoteIds);
+    for (const q of found) quotes.set(q.id, quoteShape(q));
+  }
+  const reactions = new Map();
+  if (rows.length) {
+    const found = await all(env,
+      `SELECT message_id, emoji, COUNT(*) AS n, SUM(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS mine
+         FROM chat_message_reactions WHERE message_id IN (${placeholders(rows.length)})
+        GROUP BY message_id, emoji ORDER BY MIN(created_at)`, userId, ...rows.map((r) => r.id));
+    for (const r of found) {
+      if (!reactions.has(r.message_id)) reactions.set(r.message_id, []);
+      reactions.get(r.message_id).push({ emoji: r.emoji, count: r.n, mine: Boolean(r.mine) });
+    }
+  }
+  return rows.map((r) => ({ ...r, reply_to: r.reply_to_id ? (quotes.get(r.reply_to_id) || null) : null,
+                            reactions: reactions.get(r.id) || [] }));
+}
+
 async function aiRoomMembers(env, roomIds) {
   if (!roomIds.length) return new Map();
   const rows = await all(env,
@@ -102,17 +162,19 @@ async function aiAssertRoomMember(env, roomId, userId) {
 }
 
 // 방에 메시지 1건 저장 + 참여자 전원 실시간 푸시(기존 chat.js deliver 와 같은 모양).
-async function aiDeliver(ctx, user, roomId, content) {
+async function aiDeliver(ctx, user, roomId, content, replyToId = null) {
+  await ensureReplyColumns(ctx.env);
+  const reply_quote = replyToId ? await aiReplyQuote(ctx.env, roomId, replyToId) : null;
   const now = nowIso();
-  const msg = { id: uuid(), room_id: roomId, sender_id: user.id, content, created_at: now };
+  const msg = { id: uuid(), room_id: roomId, sender_id: user.id, content, created_at: now, reply_to_id: replyToId };
   const sender = await first(ctx.env, `SELECT login_id, ${CHAT_DISPLAY} AS display_name FROM profiles p WHERE p.id=?`, user.id);
   await batch(ctx.env, [
-    stmt(ctx.env, 'INSERT INTO chat_messages (id,room_id,sender_id,content,created_at) VALUES (?,?,?,?,?)',
-      msg.id, roomId, user.id, content, now),
+    stmt(ctx.env, 'INSERT INTO chat_messages (id,room_id,sender_id,content,created_at,reply_to_id) VALUES (?,?,?,?,?,?)',
+      msg.id, roomId, user.id, content, now, replyToId),
     stmt(ctx.env, 'UPDATE chat_rooms SET last_message_at=?, last_message_preview=? WHERE id=?', now, [...content].slice(0, 60).join(''), roomId),
     stmt(ctx.env, 'UPDATE chat_room_members SET last_read_at=? WHERE room_id=? AND user_id=?', now, roomId, user.id),
   ]);
-  const out = { ...msg, sender_login_id: sender?.login_id || null, sender_name: sender?.display_name || '', attachment: null };
+  const out = { ...msg, sender_login_id: sender?.login_id || null, sender_name: sender?.display_name || '', attachment: null, reply_to: reply_quote, reactions: [] };
   const others = await all(ctx.env, 'SELECT user_id FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
   ctx.execCtx.waitUntil(Promise.all(others.map((o) => pushToUser(ctx.env, o.user_id, 'chat_messages', 'INSERT', out))));
   return out;
@@ -299,6 +361,7 @@ export function register(router) {
     const { user } = await requireMember(ctx);
     const roomId = String(ctx.params.roomId || '');
     const roomRow = await aiAssertRoomMember(ctx.env, roomId, user.id);
+    await ensureReplyColumns(ctx.env);
     const limit = Math.min(Math.max(parseInt(ctx.query.limit, 10) || 50, 1), 200);
     const cursorTime = async (value) => {
       if (!value) return null;
@@ -311,14 +374,15 @@ export function register(router) {
     if (before) { where.push('c.created_at<?'); args.push(before); }
     if (after) { where.push('c.created_at>?'); args.push(after); }
     const rows = await all(ctx.env,
-      `SELECT c.id, c.room_id, c.sender_id, c.content, c.created_at,
+      `SELECT c.id, c.room_id, c.sender_id, c.content, c.created_at, c.reply_to_id,
               c.attachment_name, c.attachment_type, c.attachment_size,
               p.login_id AS sender_login_id, ${CHAT_DISPLAY} AS sender_name
          FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
         WHERE ${where.join(' AND ')}
         ORDER BY c.created_at ${after && !before ? 'ASC' : 'DESC'} LIMIT ?`, ...args, limit);
     const ordered = after && !before ? rows : rows.reverse();
-    const messages = ordered.map(({ attachment_name, attachment_type, attachment_size, ...m }) => ({
+    const decorated = await aiDecorateMessages(ctx.env, ordered, user.id);
+    const messages = decorated.map(({ attachment_name, attachment_type, attachment_size, ...m }) => ({
       ...m, attachment: attachment_name ? { name: attachment_name, type: attachment_type, size: attachment_size } : null,
     }));
     if (ctx.query.mark_read === '1' || ctx.query.mark_read === 'true') {
@@ -365,9 +429,10 @@ export function register(router) {
     const body = await ctx.body();
     const content = String(body.content ?? '').trim();
     if (!content || content.length > 2000) fail(400, '메시지를 입력하세요(2000자까지).', 'empty_message');
+    const replyToId = String(body.reply_to_id || body.reply_to || '') || null;
     if (body.room_id) {
       await aiAssertRoomMember(ctx.env, String(body.room_id), user.id);
-      return aiDeliver(ctx, user, String(body.room_id), content);
+      return aiDeliver(ctx, user, String(body.room_id), content, replyToId);
     }
     const other = await profileByLogin(ctx.env, body.receiver_login_id);
     if (!other || other.id === user.id) fail(400, '대화 상대를 고르세요.', 'invalid_receiver');
@@ -385,6 +450,29 @@ export function register(router) {
         room = { id };
       } catch { room = await first(ctx.env, 'SELECT id FROM chat_rooms WHERE direct_key=?', key); }
     }
-    return aiDeliver(ctx, user, room.id, content);
+    return aiDeliver(ctx, user, room.id, content, replyToId);
+  });
+
+  // 이모지 반응 토글: {emoji} — 같은 이모지를 다시 보내면 취소.
+  router.add('POST', '/api/gw/ai/chat/rooms/:roomId/messages/:messageId/reactions', async (ctx) => {
+    await ensureAiTeam(ctx.env);
+    const { user } = await requireMember(ctx);
+    const roomId = String(ctx.params.roomId || '');
+    const messageId = String(ctx.params.messageId || '');
+    const body = await ctx.body();
+    const emoji = String(body.emoji || '');
+    if (!REACTION_EMOJIS.includes(emoji)) fail(400, '쓸 수 없는 이모지입니다.', 'invalid_emoji');
+    await aiAssertRoomMember(ctx.env, roomId, user.id);
+    await ensureReplyColumns(ctx.env);
+    const target = await first(ctx.env, 'SELECT id FROM chat_messages WHERE id=? AND room_id=?', messageId, roomId);
+    if (!target) fail(404, '메시지를 찾을 수 없습니다.', 'message_not_found');
+    const mine = await first(ctx.env, 'SELECT emoji FROM chat_message_reactions WHERE message_id=? AND user_id=? AND emoji=?', messageId, user.id, emoji);
+    if (mine) await run(ctx.env, 'DELETE FROM chat_message_reactions WHERE message_id=? AND user_id=? AND emoji=?', messageId, user.id, emoji);
+    else await run(ctx.env, 'INSERT INTO chat_message_reactions (message_id,user_id,emoji,created_at) VALUES (?,?,?,?)', messageId, user.id, emoji, nowIso());
+    const reactionsFor = async (uid) => (await aiDecorateMessages(ctx.env, [{ id: messageId, reply_to_id: null }], uid))[0].reactions;
+    const others = await all(ctx.env, 'SELECT user_id FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
+    ctx.execCtx.waitUntil(Promise.all(others.map(async (o) =>
+      pushToUser(ctx.env, o.user_id, 'chat_reactions', 'UPDATE', { room_id: roomId, message_id: messageId, reactions: await reactionsFor(o.user_id) }))));
+    return { message_id: messageId, reactions: await reactionsFor(user.id) };
   });
 }

@@ -23,6 +23,9 @@ const initial = (name) => [...String(name || '?').trim()][0] || '?';
 const sortRooms = (rooms) => [...rooms].sort((a, b) => String(b.last_message_at || b.created_at).localeCompare(String(a.last_message_at || a.created_at)));
 const upsert = (rooms, room) => sortRooms([room, ...rooms.filter((r) => r.id !== room.id)]);
 const previewOf = (m) => (m.attachment ? `📎 ${m.attachment.name}` : m.content);
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const quoteOf = (m) => ({ id: m.id, sender_id: m.sender_id, sender_name: m.sender_name || '',
+  content: m.attachment ? `📎 ${m.attachment.name}` : [...String(m.content || '')].slice(0, 120).join('') });
 
 function Avatar({ room }) {
   return <span className={`gw-talk-avatar${room.kind === 'group' ? ' is-group' : ''}`} aria-hidden="true">{room.kind === 'group' ? room.members.length : initial(room.title)}</span>;
@@ -106,7 +109,7 @@ function AddMembersDialog({ room, onClose, onDone }) {
   );
 }
 
-function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEvent }) {
+function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEvent, reactionEvent }) {
   const [messages, setMessages] = useState([]);
   const [reads, setReads] = useState({}); // 상대 user_id → 읽은 시각
   const [text, setText] = useState('');
@@ -116,6 +119,11 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
   const [adding, setAdding] = useState(false);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [replyTarget, setReplyTarget] = useState(null); // 답장할 원글
+  const [menu, setMenu] = useState(null); // { message, x, y } 글상자 메뉴
+  const [highlightId, setHighlightId] = useState('');
+  const msgRefs = useRef(new Map());
+  const pressRef = useRef(null);
   const endRef = useRef(null);
   const fileRef = useRef(null);
   const inputRef = useRef(null);
@@ -123,7 +131,7 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
 
   useEffect(() => {
     let alive = true;
-    setMessages([]); setReads({}); setError(''); setLoading(true);
+    setMessages([]); setReads({}); setError(''); setLoading(true); setReplyTarget(null); setMenu(null);
     chatService.history(room.id)
       .then(({ messages: rows, reads: list }) => { if (!alive) return; setMessages(rows); setHasOlder(rows.length >= 100); setReads(Object.fromEntries(list.map((r) => [r.user_id, r.last_read_at]))); toBottom(); chatService.markRead(room.id).catch(() => {}); })
       .catch(() => alive && setError('대화 내역을 불러오지 못했습니다.'))
@@ -145,6 +153,12 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
     setReads((prev) => ({ ...prev, [readEvent.user_id]: readEvent.last_read_at }));
   }, [readEvent, room.id]);
 
+  // 다른 사람이 이모지 반응을 바꾸면 그 글의 반응만 갈아 끼운다.
+  useEffect(() => {
+    if (!reactionEvent || reactionEvent.room_id !== room.id) return;
+    setMessages((prev) => prev.map((m) => (m.id === reactionEvent.message_id ? { ...m, reactions: reactionEvent.reactions || [] } : m)));
+  }, [reactionEvent, room.id]);
+
   // 내 글을 아직 안 읽은 사람 수. 상대가 읽은 시각이 글을 보낸 시각보다 이르면 안 읽은 것이다.
   const unreadBy = (m) => (m.pending ? 0 : Object.values(reads).filter((at) => String(at) < String(m.created_at)).length);
 
@@ -158,10 +172,12 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
     const value = text.trim();
     if (!value || busy) return;
     setText(''); setError('');
-    const temp = { id: `temp-${Date.now()}`, room_id: room.id, sender_id: me, content: value, created_at: new Date().toISOString(), attachment: null, pending: true };
+    const target = replyTarget; setReplyTarget(null);
+    const temp = { id: `temp-${Date.now()}`, room_id: room.id, sender_id: me, content: value, created_at: new Date().toISOString(), attachment: null, pending: true,
+      reply_to_id: target?.id || null, reply_to: target ? quoteOf(target) : null, reactions: [] };
     setMessages((prev) => [...prev, temp]);
     toBottom();
-    try { pushSaved(await chatService.send(room.id, value), temp.id); }
+    try { pushSaved(await chatService.send(room.id, value, target?.id || ''), temp.id); }
     catch (problem) {
       setMessages((prev) => prev.filter((m) => m.id !== temp.id));
       setText(value);
@@ -177,7 +193,8 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
     if (file.size > CHAT_MAX_BYTES) return setError('파일은 20MB까지 보낼 수 있습니다.');
     if (file.size < 1) return setError('빈 파일은 보낼 수 없습니다.');
     setError(''); setBusy(`${file.name} 보내는 중…`);
-    try { pushSaved(await chatService.sendFile(room.id, file)); toBottom(); }
+    const target = replyTarget; setReplyTarget(null);
+    try { pushSaved(await chatService.sendFile(room.id, file, target?.id || '')); toBottom(); }
     catch (problem) { setError(problem?.message || '파일을 보내지 못했습니다.'); }
     finally { setBusy(''); }
   };
@@ -201,6 +218,53 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
   const setMeeting = async (status) => {
     try { onRoomChange(await chatService.setMeetingStatus(room.id, status)); }
     catch (problem) { setError(problem?.message || '회의 상태를 바꾸지 못했습니다.'); }
+  };
+
+
+  // 글상자 메뉴: 클릭·길게 누르기·우클릭으로 연다. 답장하기와 기본 이모지 반응.
+  const openMenu = (event, m) => {
+    if (m.pending) return;
+    const x = Math.min(event.clientX || 16, window.innerWidth - 248);
+    const y = Math.min(event.clientY || 16, window.innerHeight - 132);
+    setMenu({ message: m, x: Math.max(8, x), y: Math.max(8, y) });
+  };
+  const bubbleHandlers = (m) => ({
+    onClick: (event) => { if (event.target.closest('button, a')) return; openMenu(event, m); },
+    onContextMenu: (event) => { event.preventDefault(); openMenu(event, m); },
+    onTouchStart: (event) => {
+      const touch = event.touches[0];
+      pressRef.current = window.setTimeout(() => openMenu({ clientX: touch.clientX, clientY: touch.clientY }, m), 500);
+    },
+    onTouchEnd: () => window.clearTimeout(pressRef.current),
+    onTouchMove: () => window.clearTimeout(pressRef.current),
+  });
+  useEffect(() => {
+    if (!menu) return undefined;
+    const close = (event) => { if (event.key === 'Escape') setMenu(null); };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [menu]);
+
+  const toggleReaction = async (m, emoji) => {
+    setMenu(null);
+    try {
+      const { reactions } = await chatService.toggleReaction(room.id, m.id, emoji);
+      setMessages((prev) => prev.map((row) => (row.id === m.id ? { ...row, reactions } : row)));
+    } catch (problem) { setError(problem?.message || '반응을 남기지 못했습니다.'); }
+  };
+
+  // 인용을 누르면 원글로 이동해 잠깐 표시한다. 아직 안 불러온 옛 글이면 이전 내역을 이어 불러온다.
+  const jumpTo = async (id) => {
+    let node = msgRefs.current.get(id);
+    for (let i = 0; !node && hasOlder && i < 10; i += 1) {
+      await loadOlder(); // eslint-disable-line no-await-in-loop
+      await new Promise((resolve) => { window.setTimeout(resolve, 60); }); // eslint-disable-line no-await-in-loop
+      node = msgRefs.current.get(id);
+    }
+    if (!node) { setError('원글을 찾지 못했습니다. 이전 내역을 더 불러온 뒤 다시 눌러 주세요.'); return; }
+    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setHighlightId(id);
+    window.setTimeout(() => setHighlightId(''), 1600);
   };
 
   // 회의 내역 전체 보기: 가장 오래된 글보다 앞선 내역을 이어 붙인다.
@@ -255,11 +319,26 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
           return (
             <div key={m.id}>
               {newDay && <p className="gw-talk-day"><span>{dayLabel(m.created_at)}</span></p>}
-              <div className={`gw-chat-row${mine ? ' is-mine' : ''}${m.pending ? ' is-pending' : ''}`}>
+              <div className={`gw-chat-row${mine ? ' is-mine' : ''}${m.pending ? ' is-pending' : ''}${highlightId === m.id ? ' is-highlight' : ''}`}
+                ref={(node) => { if (node) msgRefs.current.set(m.id, node); else msgRefs.current.delete(m.id); }}>
                 {showName && <span className="gw-talk-sender">{m.sender_name || '직원'}</span>}
-                <div className="gw-chat-bubble">
+                <div className="gw-chat-bubble" {...bubbleHandlers(m)} title="눌러서 답장·반응">
+                  {m.reply_to && (
+                    <button type="button" className="gw-chat-quote" onClick={() => jumpTo(m.reply_to.id)} title="원글로 이동">
+                      <strong>{m.reply_to.sender_name || '직원'}에게 답장</strong>
+                      <span>{m.reply_to.content}</span>
+                    </button>
+                  )}
                   {m.attachment ? (m.attachment.is_image ? <ImageBubble message={m} /> : <FileBubble message={m} />) : m.content}
                 </div>
+                {m.reactions?.length > 0 && (
+                  <span className="gw-chat-reactions">
+                    {m.reactions.map((r) => (
+                      <button key={r.emoji} type="button" className={r.mine ? 'is-mine' : ''} onClick={() => toggleReaction(m, r.emoji)}
+                        aria-label={`${r.emoji} 반응 ${r.count}개${r.mine ? ', 내 반응 취소' : ''}`}>{r.emoji} {r.count}</button>
+                    ))}
+                  </span>
+                )}
                 <span className="gw-chat-foot">
                   {mine && unreadBy(m) > 0 && <b className="gw-chat-unread" aria-label={`안 읽은 사람 ${unreadBy(m)}명`}>{unreadBy(m)}</b>}
                   <time dateTime={m.created_at}>{timeLabel(m.created_at)}</time>
@@ -272,6 +351,27 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
       </div>
 
       {(error || busy) && <p className={error ? 'gw-chat-error' : 'gw-chat-busy'} role={error ? 'alert' : 'status'}>{error || busy}</p>}
+
+      {replyTarget && (
+        <div className="gw-talk-reply-bar">
+          <span><strong>{replyTarget.sender_name || '직원'}에게 답장</strong> {previewOf(replyTarget)}</span>
+          <button type="button" onClick={() => setReplyTarget(null)} aria-label="답장 취소">×</button>
+        </div>
+      )}
+
+      {menu && (
+        <>
+          <div className="gw-talk-menu-backdrop" onMouseDown={() => setMenu(null)} />
+          <div className="gw-talk-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+            <div className="gw-talk-menu-emojis">
+              {REACTION_EMOJIS.map((emoji) => (
+                <button key={emoji} type="button" onClick={() => toggleReaction(menu.message, emoji)} aria-label={`${emoji} 반응`}>{emoji}</button>
+              ))}
+            </div>
+            <button type="button" className="gw-talk-menu-reply" onClick={() => { setReplyTarget(menu.message); setMenu(null); inputRef.current?.focus(); }}>답장하기</button>
+          </div>
+        </>
+      )}
 
       <form className="gw-chat-form gw-talk-form" onSubmit={sendText}>
         <input ref={fileRef} type="file" accept={CHAT_ACCEPT} hidden onChange={(event) => { sendFile(event.target.files?.[0]); event.target.value = ''; }} />
@@ -303,6 +403,7 @@ export default function TalkPage() {
   const [creating, setCreating] = useState(false);
   const [incoming, setIncoming] = useState(null);
   const [readEvent, setReadEvent] = useState(null);
+  const [reactionEvent, setReactionEvent] = useState(null);
   const activeRef = useRef(roomId);
   activeRef.current = roomId;
 
@@ -334,6 +435,7 @@ export default function TalkPage() {
         });
       },
       onRead: (ev) => setReadEvent({ ...ev }),
+      onReaction: (ev) => setReactionEvent({ ...ev }),
       onRoom: (room) => setRooms((prev) => upsert(prev, { ...room, unread: prev.find((r) => r.id === room.id)?.unread ?? room.unread ?? 0 })),
     });
     return () => { channel?.unsubscribe?.(); };
@@ -410,6 +512,7 @@ export default function TalkPage() {
             me={me}
             incoming={incoming}
             readEvent={readEvent}
+            reactionEvent={reactionEvent}
             onBack={() => navigate('/talk')}
             onRoomChange={changeRoom}
             onLeft={(id) => { setRooms((prev) => prev.filter((r) => r.id !== id)); navigate('/talk'); }}
