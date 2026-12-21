@@ -20,14 +20,22 @@ export async function touchPresence() {
 
 export async function getOnlineProfiles() {
   ensurePresence();
-  const users = await getPresenceUsers();
-  if (users) {
-    const me = realtimeUserId();
-    return users
-      .map((u) => ({ profile_id: u.user_id, display_name: u.name, department_name: u.department || null, is_me: u.user_id === me }))
-      .sort((a, b) => (b.is_me - a.is_me) || a.display_name.localeCompare(b.display_name, 'ko'));
+  const me = realtimeUserId();
+  // 소켓 접속자만 반환하면 heartbeat 로 상주하는 AI 구성원이 화면에서 빠진다.
+  // 서버 명단(소켓+heartbeat, AI 35분)과 소켓 명단을 합쳐 중복 없이 보여 준다.
+  const [users, rows] = await Promise.all([
+    getPresenceUsers().catch(() => null),
+    rpc('get_online_profiles').catch(() => null),
+  ]);
+  const byId = new Map();
+  for (const r of rows ?? []) byId.set(r.profile_id, { ...r, is_me: r.profile_id === me || !!r.is_me });
+  for (const u of users ?? []) {
+    if (!byId.has(u.user_id)) {
+      byId.set(u.user_id, { profile_id: u.user_id, display_name: u.name, department_name: u.department || null, is_me: u.user_id === me });
+    }
   }
-  return (await rpc('get_online_profiles')) ?? [];
+  return [...byId.values()]
+    .sort((a, b) => (b.is_me - a.is_me) || a.display_name.localeCompare(b.display_name, 'ko'));
 }
 
 // 관리자 전용.
