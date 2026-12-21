@@ -61,10 +61,23 @@ export async function currentUser(ctx) {
   const token = bearer(ctx.request);
   ctx._user = null;
   if (!token) return null;
+  const hash = await sha256Hex(token);
   const row = await first(ctx.env,
     `SELECT u.id, u.email FROM sessions s JOIN users u ON u.id=s.user_id
-     WHERE s.token_hash=? AND s.expires_at>?`, await sha256Hex(token), nowIso());
-  ctx._user = row || null;
+     WHERE s.token_hash=? AND s.expires_at>?`, hash, nowIso());
+  if (row) { ctx._user = row; return row; }
+  // AI API 토큰도 같은 Bearer 로 받는다(그룹톡·사내레터 RPC 그대로 사용 가능).
+  try {
+    const apiRow = await first(ctx.env,
+      `SELECT u.id, u.email, t.id AS api_token_id FROM api_tokens t JOIN users u ON u.id=t.user_id
+        WHERE t.token_hash=? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>?)`, hash, nowIso());
+    if (apiRow) {
+      ctx._user = { id: apiRow.id, email: apiRow.email };
+      ctx.execCtx?.waitUntil?.(run(ctx.env, 'UPDATE api_tokens SET last_used_at=? WHERE id=?', nowIso(), apiRow.api_token_id).catch(() => {}));
+      return ctx._user;
+    }
+  } catch { /* api_tokens 테이블이 아직 없으면 세션만으로 판단한다 */ }
+  ctx._user = null;
   return ctx._user;
 }
 

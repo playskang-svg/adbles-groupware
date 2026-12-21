@@ -16,9 +16,11 @@ import { register as registerRealtime } from './routes/realtime.js';
 import { register as registerLetters } from './routes/letters.js';
 import { register as registerCrm } from './routes/crm.js';
 import { register as registerActivity, recordApiActivity } from './routes/activity.js';
+import { register as registerAiTeam } from './routes/aiTeam.js';
+import { ensureAiTeam } from './lib/aiTeam.js';
 
 const router = createRouter();
-[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm, registerActivity]
+[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm, registerActivity, registerAiTeam]
   .forEach((register) => register(router));
 
 // rpc 호환 엔드포인트: 프론트의 supabase.rpc(name, params) 가 그대로 여기로 온다.
@@ -49,6 +51,7 @@ export async function handleApi(request, env, execCtx) {
   };
 
   try {
+    await ensureAiTeam(env).catch((e) => console.error('ai team ensure', e?.message));
     const res = await found.handler(ctx);
     const finalRes = res instanceof Response ? res : json({ data: res ?? null });
     if (finalRes.status >= 200 && finalRes.status < 300) {
