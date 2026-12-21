@@ -20,6 +20,7 @@ export const chatService = {
   createGroup: (name, memberIds) => rpc('chat_create_group', { p_name: name, p_member_ids: memberIds }),
   addMembers: (roomId, memberIds) => rpc('chat_add_members', { p_room_id: roomId, p_member_ids: memberIds }),
   renameRoom: (roomId, name) => rpc('chat_rename_room', { p_room_id: roomId, p_name: name }),
+  setMeetingStatus: (roomId, status) => rpc('chat_set_meeting_status', { p_room_id: roomId, p_meeting_status: status }),
   leaveRoom: (roomId) => rpc('chat_leave_room', { p_room_id: roomId }),
   history: (roomId, limit = 100) => rpc('chat_get_history', { p_room_id: roomId, p_limit: limit }).then((r) => ({ messages: r?.messages ?? [], reads: r?.reads ?? [] })),
   send: (roomId, content) => rpc('chat_send_message', { p_room_id: roomId, p_content: content }),

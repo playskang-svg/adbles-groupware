@@ -16,6 +16,38 @@ const MAX_MEMBERS = 50; // 한 방의 참여자 수(나 포함)
 const MAX_ROOMS = 80;
 const DISPLAY = "COALESCE(NULLIF(p.preferred_name,''), NULLIF(p.full_name,''), p.name, '')";
 
+// 회의실: 그룹방=회의실, 1:1방=1:1 회의실. 둘 다 회의 상태(meeting_status)를 가진다.
+// idle(대기)/in_meeting(회의 중 — 종료 선언 전까지 상주·실시간 대화 유지)/ended(종료).
+const normalizeMeetingStatus = (v) => {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (['in_meeting','meeting','open','started','진행중','회의중'].includes(s)) return 'in_meeting';
+  if (['ended','closed','finished','종료'].includes(s)) return 'ended';
+  if (['idle','waiting','대기'].includes(s)) return 'idle';
+  return null;
+};
+let meetingColumnsReady = null;
+function ensureMeetingColumns(env) {
+  if (!meetingColumnsReady) {
+    meetingColumnsReady = (async () => {
+      const cols = await all(env, 'PRAGMA table_info(chat_rooms)');
+      const has = (n) => cols.some((c) => c.name === n);
+      if (!has('meeting_status')) await run(env, "ALTER TABLE chat_rooms ADD COLUMN meeting_status TEXT NOT NULL DEFAULT 'idle'");
+      if (!has('meeting_started_at')) await run(env, 'ALTER TABLE chat_rooms ADD COLUMN meeting_started_at TEXT');
+      if (!has('meeting_ended_at')) await run(env, 'ALTER TABLE chat_rooms ADD COLUMN meeting_ended_at TEXT');
+    })().catch((e) => { meetingColumnsReady = null; throw e; });
+  }
+  return meetingColumnsReady;
+}
+async function setMeetingStatus(env, roomId, status) {
+  await ensureMeetingColumns(env);
+  const now = nowIso();
+  await run(env,
+    `UPDATE chat_rooms SET meeting_status=?,
+       meeting_started_at=CASE WHEN ?='in_meeting' THEN ? ELSE meeting_started_at END,
+       meeting_ended_at=CASE WHEN ?='ended' THEN ? WHEN ?='in_meeting' THEN NULL ELSE meeting_ended_at END
+     WHERE id=?`, status, status, now, status, now, status, roomId);
+}
+
 // 저장소 키는 밖으로 내보내지 않는다. 첨부는 이름·종류·크기만 알려 주고, 받는 것은 /chat/file?id= 로만 한다.
 const toMsg = (r, senderName) => {
   if (!r) return r;
@@ -31,8 +63,10 @@ const directKey = (a, b) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 
 // 방 목록(내 시점). 직원 이름은 한 번에 모아 붙인다. roomId 를 주면 그 방 하나만.
 async function listRooms(env, userId, roomId = null) {
+  await ensureMeetingColumns(env);
   const rooms = await all(env,
     `SELECT r.id, r.kind, r.name, r.created_at, r.last_message_at, r.last_message_preview, m.last_read_at,
+            r.meeting_status, r.meeting_started_at, r.meeting_ended_at,
             (SELECT COUNT(*) FROM chat_messages c WHERE c.room_id=r.id AND c.sender_id<>?1 AND c.created_at>m.last_read_at) AS unread
        FROM chat_room_members m JOIN chat_rooms r ON r.id=m.room_id
       WHERE m.user_id=?1 ${roomId ? 'AND r.id=?2' : "AND (r.kind='group' OR r.last_message_at IS NOT NULL)"}
@@ -51,7 +85,10 @@ async function listRooms(env, userId, roomId = null) {
     const list = byRoom.get(r.id) || [];
     const others = list.filter((m) => m.user_id !== userId);
     const title = r.kind === 'direct' ? (others[0]?.display_name || '(알 수 없음)') : (r.name || others.map((m) => m.display_name).join(', '));
-    return { ...r, title, members: list };
+    return { ...r, title, members: list,
+             room_type: r.kind === 'group' ? 'meeting_room' : 'direct_meeting',
+             room_label: r.kind === 'group' ? '회의실' : '1:1 회의실',
+             meeting_status: normalizeMeetingStatus(r.meeting_status) || 'idle' };
   });
 }
 
@@ -134,6 +171,9 @@ export function register(router) {
         if (!room) throw e;
       }
     }
+    const ms = p.p_meeting_status === undefined ? null : normalizeMeetingStatus(p.p_meeting_status);
+    if (p.p_meeting_status !== undefined && !ms) fail(400, 'meeting_status는 idle/in_meeting/ended 중 하나입니다.', 'invalid_meeting_status');
+    if (ms) await setMeetingStatus(env, room.id, ms);
     return (await listRooms(env, user.id, room.id))[0];
   });
 
@@ -144,13 +184,16 @@ export function register(router) {
     if ([...name].length > 40) fail(400, '대화방 이름은 40자까지 적을 수 있습니다.', 'name_too_long');
     const wanted = cleanIds(p.p_member_ids, user.id);
     // 애드블스는 직원이 적어 이름을 붙이면 1명과도 그룹방을 만들 수 있다(나중에 사람 추가). 이름이 없으면 2명 이상.
-    if (wanted.length < 1 || (wanted.length < 2 && !name)) fail(400, '그룹 대화는 대화방 이름을 적거나 2명 이상을 골라야 합니다.', 'too_few_members');
+    if (wanted.length < 1 || (wanted.length < 2 && !name)) fail(400, '회의실은 회의실 이름을 적거나 2명 이상을 골라야 합니다.', 'too_few_members');
     if (wanted.length + 1 > MAX_MEMBERS) fail(400, `한 대화방에는 ${MAX_MEMBERS}명까지 들어갈 수 있습니다.`, 'too_many_members');
     const members = await approvedIds(env, wanted);
     if (members.length !== wanted.length) fail(404, '대화 상대를 찾을 수 없습니다.', 'receiver_not_found');
+    const ms = p.p_meeting_status === undefined ? 'idle' : normalizeMeetingStatus(p.p_meeting_status);
+    if (!ms) fail(400, 'meeting_status는 idle/in_meeting/ended 중 하나입니다.', 'invalid_meeting_status');
+    await ensureMeetingColumns(env);
     const id = uuid(); const now = nowIso();
     await batch(env, [
-      stmt(env, "INSERT INTO chat_rooms (id,kind,name,created_by,created_at) VALUES (?,'group',?,?,?)", id, name || null, user.id, now),
+      stmt(env, "INSERT INTO chat_rooms (id,kind,name,created_by,created_at,meeting_status,meeting_started_at) VALUES (?,'group',?,?,?,?,?)", id, name || null, user.id, now, ms, ms === 'in_meeting' ? now : null),
       ...[user.id, ...members].map((uid) => stmt(env, 'INSERT INTO chat_room_members (room_id,user_id,joined_at,last_read_at) VALUES (?,?,?,?)', id, uid, now, now)),
     ]);
     const room = (await listRooms(env, user.id, id))[0];
@@ -163,7 +206,7 @@ export function register(router) {
     const { user } = await requireMember(ctx);
     const roomId = String(p.p_room_id || '');
     const { kind } = await assertMemberOf(env, roomId, user.id);
-    if (kind !== 'group') fail(400, '1:1 대화에는 사람을 추가할 수 없습니다. 새 그룹 대화를 만드세요.', 'not_group');
+    if (kind !== 'group') fail(400, '1:1 회의실에는 사람을 추가할 수 없습니다. 새 회의실을 만드세요.', 'not_group');
     const existing = new Set((await all(env, 'SELECT user_id FROM chat_room_members WHERE room_id=?', roomId)).map((r) => r.user_id));
     const fresh = cleanIds(p.p_member_ids, user.id).filter((id) => !existing.has(id));
     if (!fresh.length) fail(400, '추가할 사람을 고르세요.', 'no_members');
@@ -185,7 +228,7 @@ export function register(router) {
     const { user } = await requireMember(ctx);
     const roomId = String(p.p_room_id || '');
     const { kind } = await assertMemberOf(env, roomId, user.id);
-    if (kind !== 'group') fail(400, '그룹 대화방만 이름을 바꿀 수 있습니다.', 'not_group');
+    if (kind !== 'group') fail(400, '회의실만 이름을 바꿀 수 있습니다.', 'not_group');
     const name = String(p.p_name ?? '').trim();
     if ([...name].length > 40) fail(400, '대화방 이름은 40자까지 적을 수 있습니다.', 'name_too_long');
     await run(env, 'UPDATE chat_rooms SET name=? WHERE id=?', name || null, roomId);
@@ -201,7 +244,7 @@ export function register(router) {
     const { user } = await requireMember(ctx);
     const roomId = String(p.p_room_id || '');
     const { kind } = await assertMemberOf(env, roomId, user.id);
-    if (kind !== 'group') fail(400, '1:1 대화는 나갈 수 없습니다.', 'not_group');
+    if (kind !== 'group') fail(400, '1:1 회의실은 나갈 수 없습니다.', 'not_group');
     await run(env, 'DELETE FROM chat_room_members WHERE room_id=? AND user_id=?', roomId, user.id);
     const remaining = await memberIds(env, roomId);
     if (remaining.length) {
@@ -209,6 +252,21 @@ export function register(router) {
       ctx.execCtx.waitUntil(Promise.all(remaining.map((uid) => pushToUser(env, uid, 'chat_rooms', 'UPDATE', roomForOthers(room)))));
     }
     return true;
+  });
+
+  // 회의 상태 변경: 회의실·1:1 회의실 모두. in_meeting이면 종료 선언(ended) 전까지 상주·실시간 대화 유지.
+  rpc('chat_set_meeting_status', async (ctx, p) => {
+    const { env } = ctx;
+    const { user } = await requireMember(ctx);
+    const roomId = String(p.p_room_id || '');
+    await assertMemberOf(env, roomId, user.id);
+    const status = normalizeMeetingStatus(p.p_meeting_status ?? p.p_status);
+    if (!status) fail(400, 'meeting_status는 idle/in_meeting/ended 중 하나입니다.', 'invalid_meeting_status');
+    await setMeetingStatus(env, roomId, status);
+    const room = (await listRooms(env, user.id, roomId))[0];
+    const others = await all(env, 'SELECT user_id FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
+    ctx.execCtx.waitUntil(Promise.all(others.map((o) => pushToUser(env, o.user_id, 'chat_rooms', 'UPDATE', roomForOthers(room)))));
+    return room;
   });
 
   rpc('chat_get_history', async (ctx, p) => {

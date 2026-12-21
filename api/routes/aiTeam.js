@@ -67,7 +67,10 @@ async function aiRoomMembers(env, roomIds) {
 const aiRoomShape = (r, members, userId) => {
   const others = members.filter((m) => m.user_id !== userId);
   const title = r.kind === 'direct' ? (others[0]?.display_name || '(알 수 없음)') : (r.name || others.map((m) => m.display_name).join(', '));
-  return { room_id: r.id, kind: r.kind, title, room_title: r.name || null, member_count: members.length,
+  return { room_id: r.id, kind: r.kind,
+           room_type: r.kind === 'group' ? 'meeting_room' : 'direct_meeting',
+           room_label: r.kind === 'group' ? '회의실' : '1:1 회의실',
+           title, room_title: r.name || null, member_count: members.length,
            members, unread_count: r.unread ?? 0, last_message_at: r.last_message_at,
            last_message_preview: r.last_message_preview, created_at: r.created_at,
            meeting_status: normalizeMeetingStatus(r.meeting_status) || 'idle',
@@ -267,6 +270,14 @@ export function register(router) {
           ]);
           room = { id };
         } catch { room = await first(ctx.env, 'SELECT id FROM chat_rooms WHERE direct_key=?', key); }
+      }
+      if (body.meeting_status !== undefined) {
+        const now2 = nowIso();
+        await run(ctx.env,
+          `UPDATE chat_rooms SET meeting_status=?,
+             meeting_started_at=CASE WHEN ?='in_meeting' THEN ? ELSE meeting_started_at END,
+             meeting_ended_at=CASE WHEN ?='ended' THEN ? WHEN ?='in_meeting' THEN NULL ELSE meeting_ended_at END
+           WHERE id=?`, meetingStatus, meetingStatus, now2, meetingStatus, now2, meetingStatus, room.id);
       }
       return (await aiListRooms(ctx.env, user.id, room.id))[0];
     }
