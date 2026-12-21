@@ -233,11 +233,11 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
             {room.kind === 'group' ? '회의실' : '1:1 회의실'} · {room.meeting_status === 'in_meeting' ? '회의 중 (종료 선언 전까지 상주)' : room.meeting_status === 'ended' ? '회의 종료' : '회의 대기'}
           </span>
           {room.meeting_status === 'in_meeting'
-            ? <button type="button" onClick={() => setMeeting('ended')}>회의 종료 선언</button>
-            : <button type="button" onClick={() => setMeeting('in_meeting')}>회의 시작</button>}
+            ? <button type="button" className="is-primary" onClick={() => setMeeting('ended')}>회의 종료 선언</button>
+            : <button type="button" className="is-primary" onClick={() => setMeeting('in_meeting')}>회의 시작</button>}
           {room.kind === 'group' && <button type="button" onClick={() => setAdding(true)}>사람 추가</button>}
           {room.kind === 'group' && <button type="button" onClick={rename}>이름 변경</button>}
-          {room.kind === 'group' && <button type="button" onClick={leave}>나가기</button>}
+          {room.kind === 'group' && <button type="button" className="is-quiet" onClick={leave}>나가기</button>}
         </div>
       </header>
 
