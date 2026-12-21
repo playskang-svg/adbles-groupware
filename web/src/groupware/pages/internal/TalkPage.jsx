@@ -6,7 +6,8 @@ import { announceTalkUnread, chatService } from '../../services/chatService.js';
 import PeoplePicker from '../../components/messenger/PeoplePicker.jsx';
 import { CHAT_ACCEPT, CHAT_ALLOWED, CHAT_MAX_BYTES, FileBubble, ImageBubble, timeLabel } from '../../components/messenger/ChatBubbles.jsx';
 
-// 그룹톡(재경톡 이식): 왼쪽은 대화방 목록, 오른쪽은 고른 방의 대화. 휴대폰에서는 목록 → 대화 화면으로 넘어간다.
+// 그룹톡 회의실: 왼쪽은 회의실 목록, 오른쪽은 고른 회의실의 실시간 대화. 그룹방=회의실, 1:1방=1:1 회의실.
+// 회의는 종료 선언 전까지 상주·실시간 대화 유지(meeting_status=in_meeting).
 // 주소: /talk(목록), /talk/<방 id>(대화), /talk?with=<직원 id>(그 사람과의 1:1 방을 열거나 만든다).
 
 const dayLabel = (iso) => new Date(iso).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
@@ -42,7 +43,7 @@ function Dialog({ title, onClose, children }) {
   );
 }
 
-// 새 대화: 한 명을 고르면 1:1, 두 명 이상이면 그룹. 한 명이라도 대화방 이름을 적으면 그룹방(나중에 사람 추가 가능).
+// 새 회의실: 한 명을 고르면 1:1 회의실, 두 명 이상이면 회의실. 한 명이라도 회의실 이름을 적으면 회의실(나중에 사람 추가 가능).
 function NewTalkDialog({ onClose, onCreated }) {
   const [picked, setPicked] = useState([]);
   const [name, setName] = useState('');
@@ -57,14 +58,14 @@ function NewTalkDialog({ onClose, onCreated }) {
         ? await chatService.openDirect(picked[0].id)
         : await chatService.createGroup(name.trim(), picked.map((p) => p.id));
       onCreated(room);
-    } catch (problem) { setError(problem?.message || '대화방을 만들지 못했습니다.'); setBusy(false); }
+    } catch (problem) { setError(problem?.message || '회의실을 만들지 못했습니다.'); setBusy(false); }
   };
   return (
-    <Dialog title="새 대화" onClose={onClose}>
+    <Dialog title="새 회의실" onClose={onClose}>
       <form className="gw-talk-dialog-body" onSubmit={submit}>
         <PeoplePicker value={picked} onChange={setPicked} label="대화 상대" autoFocus />
         {picked.length >= 1 && (
-          <label className="gw-field"><span>{picked.length >= 2 ? '그룹 대화방 이름 (선택)' : '그룹 대화방 이름 (적으면 그룹방, 비우면 1:1 대화)'}</span>
+          <label className="gw-field"><span>{picked.length >= 2 ? '회의실 이름 (선택)' : '회의실 이름 (적으면 회의실, 비우면 1:1 회의실)'}</span>
             <input value={name} maxLength={40} onChange={(event) => setName(event.target.value)} placeholder={picked.length >= 2 ? picked.map((p) => p.display_name).join(', ') : '예: 애드블스 전체, 영업팀'} />
           </label>
         )}
@@ -72,7 +73,7 @@ function NewTalkDialog({ onClose, onCreated }) {
         <div className="gw-talk-dialog-actions">
           <button type="button" className="gw-secondary-button" onClick={onClose}>취소</button>
           <button type="submit" className="gw-primary-button" disabled={!picked.length || busy}>
-            {busy ? '여는 중…' : (picked.length >= 2 || name.trim()) ? `${picked.length + 1}명 그룹 대화 시작` : '대화 시작'}
+            {busy ? '여는 중…' : (picked.length >= 2 || name.trim()) ? `${picked.length + 1}명 회의실 시작` : '1:1 회의 시작'}
           </button>
         </div>
       </form>
@@ -91,7 +92,7 @@ function AddMembersDialog({ room, onClose, onDone }) {
     catch (problem) { setError(problem?.message || '추가하지 못했습니다.'); setBusy(false); }
   };
   return (
-    <Dialog title="대화 상대 추가" onClose={onClose}>
+    <Dialog title="회의실 참여자 추가" onClose={onClose}>
       <form className="gw-talk-dialog-body" onSubmit={submit}>
         <PeoplePicker value={picked} onChange={setPicked} exclude={room.members.map((m) => m.user_id)} label="추가할 사람" autoFocus />
         {error && <p className="gw-talk-error" role="alert">{error}</p>}
@@ -185,13 +186,18 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
   };
 
   const rename = async () => {
-    const name = window.prompt('대화방 이름 (비우면 참여자 이름으로 보입니다)', room.name || '');
+    const name = window.prompt('회의실 이름 (비우면 참여자 이름으로 보입니다)', room.name || '');
     if (name === null) return;
     try { onRoomChange(await chatService.renameRoom(room.id, name)); } catch (problem) { setError(problem?.message || '이름을 바꾸지 못했습니다.'); }
   };
   const leave = async () => {
-    if (!window.confirm(`'${room.title}' 대화방에서 나갈까요? 나가면 이 대화를 다시 볼 수 없습니다.`)) return;
+    if (!window.confirm(`'${room.title}' 회의실에서 나갈까요? 나가면 이 대화를 다시 볼 수 없습니다.`)) return;
     try { await chatService.leaveRoom(room.id); onLeft(room.id); } catch (problem) { setError(problem?.message || '나가지 못했습니다.'); }
+  };
+
+  const setMeeting = async (status) => {
+    try { onRoomChange(await chatService.setMeetingStatus(room.id, status)); }
+    catch (problem) { setError(problem?.message || '회의 상태를 바꾸지 못했습니다.'); }
   };
 
   const others = room.members.filter((m) => m.user_id !== me);
@@ -200,19 +206,23 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
   return (
     <section className="gw-talk-conv" aria-label={`${room.title} 대화`}>
       <header className="gw-talk-conv-head">
-        <button type="button" className="gw-talk-back" onClick={onBack} aria-label="대화방 목록으로">‹</button>
+        <button type="button" className="gw-talk-back" onClick={onBack} aria-label="회의실 목록으로">‹</button>
         <Avatar room={room} />
         <div className="gw-talk-conv-title">
           <strong>{room.title}</strong>
           {subtitle && <small title={subtitle}>{subtitle}</small>}
         </div>
-        {room.kind === 'group' && (
-          <div className="gw-talk-conv-actions">
-            <button type="button" onClick={() => setAdding(true)}>사람 추가</button>
-            <button type="button" onClick={rename}>이름 변경</button>
-            <button type="button" onClick={leave}>나가기</button>
-          </div>
-        )}
+        <div className="gw-talk-conv-actions">
+          <span className="gw-talk-meeting-status" role="status">
+            {room.kind === 'group' ? '회의실' : '1:1 회의실'} · {room.meeting_status === 'in_meeting' ? '회의 중 (종료 선언 전까지 상주)' : room.meeting_status === 'ended' ? '회의 종료' : '회의 대기'}
+          </span>
+          {room.meeting_status === 'in_meeting'
+            ? <button type="button" onClick={() => setMeeting('ended')}>회의 종료 선언</button>
+            : <button type="button" onClick={() => setMeeting('in_meeting')}>회의 시작</button>}
+          {room.kind === 'group' && <button type="button" onClick={() => setAdding(true)}>사람 추가</button>}
+          {room.kind === 'group' && <button type="button" onClick={rename}>이름 변경</button>}
+          {room.kind === 'group' && <button type="button" onClick={leave}>나가기</button>}
+        </div>
       </header>
 
       <div className="gw-talk-log" role="log" aria-live="polite">
@@ -279,7 +289,7 @@ export default function TalkPage() {
 
   const load = useCallback(() => chatService.listRooms()
     .then((rows) => { setRooms(sortRooms(rows)); setError(''); })
-    .catch(() => setError('대화방 목록을 불러오지 못했습니다.'))
+    .catch(() => setError('회의실 목록을 불러오지 못했습니다.'))
     .finally(() => setLoading(false)), []);
   useEffect(() => { load(); }, [load]);
 
@@ -289,7 +299,7 @@ export default function TalkPage() {
     if (!withId) return;
     chatService.openDirect(withId)
       .then((room) => { setExtra(room); navigate(`/talk/${room.id}`, { replace: true }); })
-      .catch((problem) => { setError(problem?.message || '대화방을 열지 못했습니다.'); navigate('/talk', { replace: true }); });
+      .catch((problem) => { setError(problem?.message || '회의실을 열지 못했습니다.'); navigate('/talk', { replace: true }); });
   }, [withId, navigate]);
 
   useEffect(() => {
@@ -331,17 +341,17 @@ export default function TalkPage() {
 
   return (
     <div className={`gw-talk${roomId ? ' has-room' : ''}`}>
-      <aside className="gw-talk-side" aria-label="대화방 목록">
+      <aside className="gw-talk-side" aria-label="회의실 목록">
         <header className="gw-talk-side-head">
-          <h1>그룹톡</h1>
-          <button type="button" className="gw-primary-button" onClick={() => setCreating(true)}>새 대화</button>
+          <h1>그룹톡 회의실</h1>
+          <button type="button" className="gw-primary-button" onClick={() => setCreating(true)}>새 회의실</button>
         </header>
         {error && !roomId && <p className="gw-talk-error" role="alert">{error}</p>}
         {loading && <p className="gw-talk-empty">불러오는 중…</p>}
         {!loading && list.length === 0 && (
           <div className="gw-talk-empty">
-            <p>아직 대화가 없습니다.</p>
-            <p>‘새 대화’로 직원을 골라 1:1 또는 그룹 대화를 시작하세요.</p>
+            <p>아직 회의실이 없습니다.</p>
+            <p>‘새 회의실’로 직원을 골라 1:1 회의 또는 회의실을 시작하세요.</p>
           </div>
         )}
         <ul className="gw-talk-rooms">
@@ -351,8 +361,8 @@ export default function TalkPage() {
                 onClick={() => navigate(`/talk/${room.id}`)} aria-current={room.id === roomId ? 'true' : undefined}>
                 <Avatar room={room} />
                 <span className="gw-talk-room-main">
-                  <strong>{room.title}{room.kind === 'group' ? ` (${room.members.length}명)` : ''}</strong>
-                  <small>{room.last_message_preview || (room.kind === 'group' ? `${room.members.length}명이 참여 중` : '새 대화')}</small>
+                  <strong>{room.title}{room.kind === 'group' ? ` (${room.members.length}명)` : ' (1:1 회의실)'}{room.meeting_status === 'in_meeting' ? ' · 회의 중' : ''}</strong>
+                  <small>{room.last_message_preview || (room.kind === 'group' ? `${room.members.length}명이 참여 중` : '1:1 회의실')}</small>
                 </span>
                 <span className="gw-talk-room-meta">
                   <time>{listTime(room.last_message_at || room.created_at)}</time>
@@ -378,10 +388,10 @@ export default function TalkPage() {
           />
         ) : (
           <div className="gw-talk-placeholder">
-            {notFound ? <p role="alert">대화방을 찾을 수 없습니다. 대화가 30일이 지나 정리되었거나 방에서 나갔을 수 있습니다.</p> : (
+            {notFound ? <p role="alert">회의실을 찾을 수 없습니다. 대화가 30일이 지나 정리되었거나 회의실에서 나갔을 수 있습니다.</p> : (
               <>
                 <span aria-hidden="true">💬</span>
-                <p>왼쪽에서 대화방을 고르거나 새 대화를 시작하세요.</p>
+                <p>왼쪽에서 회의실을 고르거나 새 회의실을 시작하세요.</p>
               </>
             )}
           </div>
