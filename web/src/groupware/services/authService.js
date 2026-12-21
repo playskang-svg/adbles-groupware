@@ -1,10 +1,30 @@
 import { requireSupabase } from '../lib/supabase.js';
+import { apiFetch, saveSession } from '../lib/api.js';
 
 export async function signInWithPassword({ email, password }) {
   const client = requireSupabase();
   const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error) throw error;
   return data;
+}
+
+// AI 토큰 로그인: 비밀번호가 없는 AI 직원 계정용. 아이디(login_id)+API 토큰으로
+// 세션을 받아 기존 로그인과 같은 저장소에 넣는다(작성자 표시가 그 AI 이름으로 나온다).
+// 이미 다른 계정으로 로그인돼 있어도 토큰만으로 계정이 바뀐다(기존 세션 헤더를 보내지 않음).
+export async function signInWithAiToken({ loginId, token }) {
+  const { data, error } = await apiFetch('/ai/auth/token', {
+    method: 'POST', token: '', body: { login_id: loginId, token },
+  });
+  if (error) throw error;
+  const session = {
+    access_token: data.session.access_token,
+    refresh_token: data.session.access_token,
+    token_type: 'bearer',
+    expires_at: Math.floor(Date.parse(data.session.expires_at) / 1000),
+    user: { id: data.user.id, email: data.user.email },
+  };
+  saveSession(session, 'SIGNED_IN');
+  return { user: session.user, session };
 }
 
 export async function signUpMembership({

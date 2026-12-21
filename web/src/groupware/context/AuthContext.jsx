@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { isSupabaseConfigured, supabase } from '../lib/supabase.js';
 import {
   requestPasswordReset,
+  signInWithAiToken,
   signInWithPassword,
   signOutCurrentSession,
   signUpMembership,
@@ -168,6 +169,11 @@ export function AuthProvider({ children }) {
     async signIn(credentials) {
       const result = await signInWithPassword(credentials);
       const identity = await applySession(result.session);
+      return { ...result, ...identity };
+    },
+    async signInWithToken(credentials) {
+      const result = await signInWithAiToken(credentials);
+      const identity = await applySession(result.session, { force: true });
       return { ...result, ...identity };
     },
     signUp: signUpMembership,
