@@ -14,15 +14,15 @@ export const TYPE_LABEL = { sub: '구독형', build: '구축형', diag: 'AI 진�
 
 // 파트너가 링크를 받는 상품. 링크는 partner.adbles.com/r/<코드>/<key> → url?ref=<코드>
 // 정가 상품(웹사이트 기본형·프리미엄, AI 진단)은 /order 바로 결제, 맞춤형 상품(ERP·그룹웨어, AI 시범·본 구축)은 web.adbles.com 상담 신청서(영업코드가 함께 저장됨).
-// 2026-12-17 가격표(부가세 별도, 런칭 프로모션 할인가)와 같게 쓴다. 결제 금액은 web.adbles.com(m.bizhelp) 주문이 정한다.
+// 2026-12-21 확정 가격표(부가세 별도, 연간 결제 15% 할인)와 같게 쓴다. 결제 금액은 web.adbles.com(m.bizhelp) 주문이 정한다.
 export const PRODUCTS = [
-  { key: 'homepage', type: 'sub', name: '웹사이트 제작(전체 안내)', desc: '개발비 0원. 기본형 월 19,000원, 프리미엄 월 49,000원(1년 선결제). 결제까지 온라인으로 끝나요.', url: 'https://web.adbles.com/', online: true },
-  { key: 'landing', type: 'sub', name: '웹사이트 기본형', desc: '원페이지·문의 폼·기본 검색 등록. 월 19,000원, 1년 228,000원 온라인 결제.', url: 'https://web.adbles.com/order?plan=landing', online: true },
-  { key: 'premium', type: 'sub', name: '웹사이트 프리미엄', desc: '5~10페이지·게시판·SEO 관리·맞춤 도메인. 월 49,000원, 1년 588,000원 온라인 결제.', url: 'https://web.adbles.com/order?plan=pro', online: true },
-  { key: 'groupware', type: 'build', name: '맞춤형 ERP·그룹웨어', desc: '초기 900,000원부터 + 유지보수 월 50,000원. 상담 신청서로 접수되고 계약하면 실적이 돼요.', url: 'https://web.adbles.com/?plan=gw#contact' },
-  { key: 'ads', type: 'build', name: '온라인·SNS 광고대행', desc: '검색·SNS 광고 운영 대행. 상담 뒤 계약해요.', url: 'https://adbles.com/solutions/ads' },
-  { key: 'ai_diag', type: 'diag', name: 'AI 업무자동화 진단', desc: '반복 업무 진단·자동화 흐름도·구축 견적. 99,000원 온라인 결제(본 구축 시 차감).', url: 'https://web.adbles.com/order?plan=ai_diag', online: true },
-  { key: 'automation', type: 'build', name: 'AI 업무자동화 시범·본 구축', desc: '시범(PoC) 490,000원부터, 본 구축 990,000원부터. 상담 신청서로 접수되고 계약하면 실적이 돼요.', url: 'https://web.adbles.com/?plan=ai_poc#contact' },
+  { key: 'homepage', type: 'sub', name: '웹사이트 제작(전체 안내)', desc: '개발비 0원. 기본형 월 29,900원(연간 결제 연 304,980원), 프리미엄 월 79,000원(연 805,800원). 결제까지 온라인으로 끝나요.', url: 'https://web.adbles.com/', online: true },
+  { key: 'landing', type: 'sub', name: '웹사이트 기본형', desc: '원페이지·문의 폼·기본 검색 등록. 월 29,900원, 연간 결제 시 연 304,980원(15% 할인) 온라인 결제.', url: 'https://web.adbles.com/order?plan=landing', online: true },
+  { key: 'premium', type: 'sub', name: '웹사이트 프리미엄', desc: '5~10페이지·게시판·SEO 관리·맞춤 도메인. 월 79,000원, 연간 결제 시 연 805,800원(15% 할인) 온라인 결제.', url: 'https://web.adbles.com/order?plan=pro', online: true },
+  { key: 'groupware', type: 'build', name: '맞춤형 ERP·그룹웨어', desc: '초기 2,900,000원부터 + 유지보수 월 100,000원(연간 결제 연 1,020,000원). 상담 신청서로 접수되고 계약하면 실적이 돼요.', url: 'https://web.adbles.com/?plan=gw#contact' },
+  { key: 'ads', type: 'build', name: '온라인·SNS 광고대행', desc: '광고 운영 월 300,000원부터(광고비 별도, 연간 결제 연 3,060,000원부터), SNS 운영 월 490,000원부터(연 4,998,000원부터). 상담 뒤 계약해요.', url: 'https://adbles.com/solutions/ads' },
+  { key: 'ai_diag', type: 'diag', name: 'AI 업무자동화 진단', desc: '반복 업무 진단·자동화 흐름도·구축 견적. 199,000원 온라인 결제(본 구축 시 차감).', url: 'https://web.adbles.com/order?plan=ai_diag', online: true },
+  { key: 'automation', type: 'build', name: 'AI 업무자동화 시범·본 구축', desc: '시범(PoC) 490,000원부터, 본 구축 2,900,000원부터. 상담 신청서로 접수되고 계약하면 실적이 돼요.', url: 'https://web.adbles.com/?plan=ai_poc#contact' },
   { key: 'home', type: 'sub', name: '애드블스 소개(전체)', desc: '어떤 서비스가 맞을지 모를 때 보내는 회사 홈페이지.', url: 'https://adbles.com/' },
   { key: 'maint', type: 'maint', name: 'ERP·그룹웨어 유지보수', desc: '구축 뒤 월 유지보수비(관리자가 등록). L3 마스터는 12개월분까지 10%.', url: 'https://web.adbles.com/', hidden: true },
 ];
