@@ -54,7 +54,7 @@ export default function LoginPage() {
     <section className="gw-auth-card" aria-labelledby="login-title">
       <div className="gw-auth-card-heading">
         <span className="gw-eyebrow">EMPLOYEE ACCESS</span>
-        <h1 id="login-title">그룹웨어 로그인</h1>
+        <h1 id="login-title">애그넷 로그인</h1>
         <p>승인된 애드블스 구성원 계정으로 이용하는 내부 시스템입니다.</p>
       </div>
 
