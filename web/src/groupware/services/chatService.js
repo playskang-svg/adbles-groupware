@@ -23,12 +23,13 @@ export const chatService = {
   setMeetingStatus: (roomId, status) => rpc('chat_set_meeting_status', { p_room_id: roomId, p_meeting_status: status }),
   leaveRoom: (roomId) => rpc('chat_leave_room', { p_room_id: roomId }),
   history: (roomId, limit = 100, beforeId = '') => rpc('chat_get_history', { p_room_id: roomId, p_limit: limit, p_before_id: beforeId }).then((r) => ({ messages: r?.messages ?? [], reads: r?.reads ?? [] })),
-  send: (roomId, content) => rpc('chat_send_message', { p_room_id: roomId, p_content: content }),
+  send: (roomId, content, replyToId = '') => rpc('chat_send_message', { p_room_id: roomId, p_content: content, p_reply_to_id: replyToId || '' }),
+  toggleReaction: (roomId, messageId, emoji) => rpc('chat_toggle_reaction', { p_room_id: roomId, p_message_id: messageId, p_emoji: emoji }),
   markRead: (roomId) => rpc('chat_mark_read', { p_room_id: roomId }).finally(announceTalkUnread),
 
   // 이미지·파일 보내기(서버가 종류·크기를 다시 검사한다). 성공하면 저장된 메시지를 돌려준다.
-  async sendFile(roomId, file) {
-    const query = new URLSearchParams({ room_id: roomId, name: file.name || 'file' }).toString();
+  async sendFile(roomId, file, replyToId = '') {
+    const query = new URLSearchParams({ room_id: roomId, name: file.name || 'file', ...(replyToId ? { reply_to: replyToId } : {}) }).toString();
     const result = await apiFetch(`/chat/upload?${query}`, { method: 'POST', body: file, headers: { 'Content-Type': 'application/octet-stream' } });
     if (result.error) throw result.error;
     return result.data;
@@ -50,11 +51,12 @@ export const chatService = {
   },
 
   // 실시간: 서버는 그 방 참여자에게만 보낸다. onMessage(새 메시지), onRoom(새 방·방 정보 변경).
-  subscribe(userId, { onMessage, onRoom, onRead } = {}) {
+  subscribe(userId, { onMessage, onRoom, onRead, onReaction } = {}) {
     const channel = createChannel(`talk:${userId}:${Math.random().toString(36).slice(2)}`);
     if (onMessage) channel.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (payload) => onMessage(payload.new));
     if (onRoom) channel.on('postgres_changes', { event: '*', schema: 'public', table: 'chat_rooms' }, (payload) => payload.new && onRoom(payload.new));
     if (onRead) channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_reads' }, (payload) => onRead(payload.new));
+    if (onReaction) channel.on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'chat_reactions' }, (payload) => onReaction(payload.new));
     return channel.subscribe();
   },
 };

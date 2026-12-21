@@ -8008,6 +8008,26 @@ body.groupware-root .gw-search-results a:hover { background: #f7fcfb; }
 .gw-chat-row.is-pending { opacity: .6; }
 .gw-talk-form { border-top: 1px solid var(--gw-border); }
 .gw-talk-note { margin: 0; padding: 0 14px 8px; background: #fff; color: var(--gw-muted); font-size: 11.5px; }
+/* 답장 인용·이모지 반응·글상자 메뉴 */
+.gw-chat-bubble { cursor: pointer; -webkit-touch-callout: none; }
+.gw-chat-quote { display: grid; gap: 1px; width: 100%; margin-bottom: 6px; padding: 6px 8px; border: 0; border-left: 3px solid var(--gw-blue-600); border-radius: 6px; background: rgba(35, 118, 127, 0.08); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.gw-chat-row.is-mine .gw-chat-quote { border-left-color: rgba(255,255,255,.75); background: rgba(255,255,255,.18); }
+.gw-chat-quote strong { font-size: 11.5px; }
+.gw-chat-quote span { overflow: hidden; font-size: 12.5px; opacity: .85; text-overflow: ellipsis; white-space: nowrap; }
+.gw-chat-reactions { display: flex; flex-wrap: wrap; gap: 4px; padding-inline: 4px; }
+.gw-chat-reactions button { padding: 1px 7px; border: 1px solid var(--gw-border); border-radius: 999px; background: #fff; font: inherit; font-size: 12px; cursor: pointer; }
+.gw-chat-reactions button.is-mine { border-color: var(--gw-blue-600); background: #eef9f8; font-weight: 700; }
+.gw-chat-row.is-highlight .gw-chat-bubble { box-shadow: 0 0 0 3px rgba(35, 118, 127, 0.45); }
+.gw-talk-reply-bar { display: flex; align-items: center; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--gw-border); background: #f3f9f9; font-size: 12.5px; }
+.gw-talk-reply-bar span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gw-talk-reply-bar button { flex: none; width: 26px; height: 26px; border: 0; border-radius: 50%; background: none; font-size: 16px; cursor: pointer; }
+.gw-talk-menu-backdrop { position: fixed; inset: 0; z-index: 910; }
+.gw-talk-menu { position: fixed; z-index: 911; display: grid; gap: 6px; width: 232px; padding: 8px; border: 1px solid var(--gw-border); border-radius: 12px; background: #fff; box-shadow: 0 14px 34px rgba(29, 53, 65, 0.22); }
+.gw-talk-menu-emojis { display: flex; justify-content: space-between; }
+.gw-talk-menu-emojis button { width: 34px; height: 34px; border: 0; border-radius: 50%; background: none; font-size: 19px; cursor: pointer; }
+.gw-talk-menu-emojis button:hover { background: #f0f5f5; }
+.gw-talk-menu-reply { padding: 8px; border: 0; border-radius: 8px; background: #f3f9f9; color: var(--gw-navy-950); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; text-align: left; }
+.gw-talk-menu-reply:hover { background: #e7f2f2; }
 
 .gw-talk-dialog-backdrop { position: fixed; inset: 0; z-index: 900; display: grid; place-items: center; padding: 16px; background: rgba(17, 27, 32, 0.45); }
 .gw-talk-dialog { display: flex; flex-direction: column; width: min(460px, 100%); max-height: calc(100dvh - 32px); overflow: hidden; border-radius: 14px; background: #fff; box-shadow: 0 24px 60px rgba(17, 27, 32, 0.3); }
