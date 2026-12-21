@@ -32,7 +32,7 @@ function labelForRoute(pathname, search) {
   if (pathname.startsWith('/posts/new')) return '게시글 작성';
   if (pathname.startsWith('/posts/')) return '게시글 상세';
   if (pathname.startsWith('/webmail')) return '웹메일';
-  if (pathname.startsWith('/talk')) return '회의실';
+  if (pathname.startsWith('/talk')) return '커뮤니케이션';
   if (pathname.startsWith('/letters')) return '사내레터';
   if (pathname.startsWith('/work-orders')) return '작업지시서';
   if (pathname.startsWith('/organization')) return '조직도';
@@ -408,7 +408,7 @@ function RouteBar() {
 
 // 상단 맨 위 소통 바로가기: 이메일·그룹톡(2026-12-18 대표 지시). 글자가 있는 버튼이라 무엇인지 바로 보이고,
 // 안 읽은 메일·메시지 수를 빨간 숫자로 보여 준다. 데스크탑은 날씨 옆, 좁은 화면은 오른쪽 도구 줄 맨 앞.
-const COMM_ITEMS = [['/webmail', 'mail', '이메일'], ['/talk', 'talk', '회의실'], ['/letters', 'letter', '사내레터']];
+const COMM_ITEMS = [['/webmail', 'mail', '이메일'], ['/talk', 'talk', '커뮤니케이션'], ['/letters', 'letter', '사내레터']];
 
 function CommIcon({ kind }) {
   if (kind === 'crm') {
@@ -426,7 +426,7 @@ function CommIcon({ kind }) {
 function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
   const location = useLocation();
   return (
-    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·회의실·사내레터·영업관리 바로가기' : '이메일·회의실·사내레터 바로가기'}>
+    <nav className={`gw-topcomm gw-topcomm--labeled is-${where}`} aria-label={where === 'desk' ? '이메일·커뮤니케이션·사내레터·영업관리 바로가기' : '이메일·커뮤니케이션·사내레터 바로가기'}>
       {COMM_ITEMS.map(([to, kind, label]) => {
         const n = kind === 'mail' ? webmail : kind === 'letter' ? letter : talk;
         const what = kind === 'mail' ? '메일' : kind === 'letter' ? '레터' : '메시지';
@@ -452,7 +452,7 @@ function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
 
 
 // 현재 접속자: 재경처럼 지금 접속 중인 직원을 상단에 보여 주고, 이름을 누르면 바로 그 사람과의 1:1 그룹톡 대화가 열린다.
-// 이름 옆 작은 버튼(회의·대화)은 모두 1:1 회의실로 연다.
+// 이름 옆 작은 버튼(회의·대화)은 모두 1:1 대화로 연다.
 // 명단은 실시간 소켓(PresenceHub)이 알려 주고, 열 때와 30초마다 다시 확인한다.
 function TopPresence() {
   const navigate = useNavigate();
@@ -492,7 +492,7 @@ function TopPresence() {
       {open && (
         <div className="gw-toppresence-panel" role="menu" aria-label="현재 접속자">
           <p className="gw-toppresence-head">현재 접속자 {people.length}명</p>
-          <p className="gw-toppresence-hint">이름을 누르면 1:1 회의실이 열립니다.</p>
+          <p className="gw-toppresence-hint">이름을 누르면 1:1 대화가 열립니다.</p>
           {people.length === 0 && <p className="gw-toppresence-empty">접속 중인 직원이 없습니다.</p>}
           <ul>
             {people.map((person) => (
