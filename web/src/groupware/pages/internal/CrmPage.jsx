@@ -11,6 +11,16 @@ const TABS = [
 const TAB_LABEL = { targets: '업체관리', records: '진행 기록', contracts: '계약 관리' };
 const STAGE_FALLBACK = ['발굴', '첫 연락', '상담·미팅', '제안·견적', '협상', '계약 완료', '보류', '실패'];
 const ROLE_LABEL = { super: '수퍼어드민', admin: '관리자', member: '임직원', viewer: '조회만' };
+// 계약 상품별 금액 선택지(확정 서비스 기준). 노션 '상품' 단일 선택에는 첫 상품을 대표로 넣는다.
+const CONTRACT_PRODUCTS = [
+  '웹사이트 기본형', '웹사이트 프리미엄', 'ERP·그룹웨어',
+  'AI 진단', 'AI 시범', 'AI 본구축',
+  'SNS 운영', '광고 운영', '명함·인쇄', '기타',
+];
+const NOTION_PRODUCT = {
+  '웹사이트 기본형': '홈페이지 기본형', '웹사이트 프리미엄': '홈페이지 프리미엄',
+  'AI 시범': 'AI PoC', 'AI 본구축': '기타', 'SNS 운영': '기타', '광고 운영': '기타',
+};
 const STAGE_COLORS = {
   '발굴': '#64748b', '첫 연락': '#0284c7', '상담·미팅': '#7c3aed', '제안·견적': '#d97706',
   '협상': '#db2777', '계약 완료': '#16a34a', '보류': '#a16207', '실패': '#b91c1c',
@@ -553,6 +563,24 @@ export default function CrmPage() {
     if (!row && key === 'records') {
       for (const f of editableOf(key)) if (f.type === 'date' && !values[f.name]) values[f.name] = today;
     }
+    if (key === 'contracts') {
+      const amtField = amountField('contracts');
+      const seeded = (row?.items || []).map((i) => ({
+        product: CONTRACT_PRODUCTS.includes(i.product) ? i.product : '기타',
+        custom: CONTRACT_PRODUCTS.includes(i.product) ? '' : i.product,
+        amount: i.amount ? String(i.amount) : '',
+      }));
+      if (!seeded.length && row && (row.props['상품'] || (amtField && row.props[amtField]))) {
+        const legacy = Object.entries(NOTION_PRODUCT).find(([, v]) => v === row.props['상품'])?.[0]
+          || row.props['상품'] || '';
+        seeded.push({
+          product: CONTRACT_PRODUCTS.includes(legacy) ? legacy : '기타',
+          custom: CONTRACT_PRODUCTS.includes(legacy) ? '' : legacy,
+          amount: amtField ? (row.props[amtField] || '') : '',
+        });
+      }
+      values._items = seeded.length ? seeded : [{ product: '', custom: '', amount: '' }];
+    }
     setForm({ key, id: row?.id || '', values, quick });
     setError('');
   };
@@ -569,13 +597,29 @@ export default function CrmPage() {
       const dup = targets.find((r) => norm(companyName(r)) === norm(form.values[titleName]));
       if (dup && !window.confirm(`'${companyName(dup)}' 업체가 이미 등록돼 있습니다. 그래도 새로 등록할까요?`)) return;
     }
+    const payload = { ...form.values };
+    if (key === 'contracts') {
+      const items = (form.values._items || []).map((i) => ({
+        product: i.product === '기타' ? String(i.custom || '').trim() : i.product,
+        amount: num(i.amount),
+      })).filter((i) => i.product || i.amount);
+      if (items.some((i) => !i.product)) { setError('상품별 금액의 상품명을 적으세요.'); return; }
+      payload._items = items;
+      const amtField = amountField('contracts');
+      if (amtField) payload[amtField] = items.reduce((sum, i) => sum + i.amount, 0);
+      const productField = schemaOf('contracts').find((f) => f.name === '상품');
+      if (productField && items.length) {
+        const mapped = NOTION_PRODUCT[items[0].product] || items[0].product;
+        payload['상품'] = (productField.options || []).includes(mapped) ? mapped : '기타';
+      }
+    }
     setBusy(true); setError('');
     try {
       if (form.id) {
-        await crmService.update(key, form.id, form.values);
+        await crmService.update(key, form.id, payload);
         setNotice('저장했습니다.');
       } else {
-        const created = await crmService.add(key, form.values);
+        const created = await crmService.add(key, payload);
         setNotice(form.quick ? '진행 기록을 추가했습니다.' : `${TAB_LABEL[key]}을(를) 추가했습니다.`);
         if (key === 'targets' && created?.id) openDetail(created.id);
       }
@@ -839,6 +883,11 @@ export default function CrmPage() {
           {company ? `${companyCode(company)} ${companyName(company)}` : '연결 업체 없음'}
           {amt && row.props[amt] ? ` · ${won(num(row.props[amt]))}` : ''}
         </div>
+        {key === 'contracts' && row.items?.length > 0 && (
+          <div className="gw-crm-item-sub">
+            {row.items.map((i) => `${i.product} ${won(num(i.amount))}`).join(' · ')}
+          </div>
+        )}
         {sub && <div className="gw-crm-item-sub">{sub}</div>}
         <div className="gw-crm-item-btns">
           {company && <button type="button" onClick={() => openDetail(company.id)}>업체 보기</button>}
@@ -854,7 +903,10 @@ export default function CrmPage() {
       <h3>{form.quick ? '빠른 진행 기록' : `${TAB_LABEL[form.key]} ${form.id ? '수정' : '추가'}`}</h3>
       <form onSubmit={submitForm}>
         <div className="gw-crm-form">
-          {editableOf(form.key).map((field) => (
+          {editableOf(form.key)
+            .filter((field) => form.key !== 'contracts'
+              || (field.name !== '상품' && field.name !== amountField('contracts')))
+            .map((field) => (
             <label key={field.name} className={field.type === 'rich_text' ? 'wide' : undefined}>
               {field.name}{field.type === 'title' ? ' *' : ''}{field.type === 'relation' ? ' (연결 업체)' : ''}
               <FieldInput
@@ -864,8 +916,44 @@ export default function CrmPage() {
                 onChange={(name, value) => setForm((f) => ({ ...f, values: { ...f.values, [name]: value } }))}
               />
             </label>
-          ))}
+            ))}
         </div>
+        {form.key === 'contracts' && (() => {
+          const items = form.values._items || [{ product: '', custom: '', amount: '' }];
+          const setItems = (next) => setForm((f) => ({ ...f, values: { ...f.values, _items: next } }));
+          const total = items.reduce((sum, i) => sum + num(i.amount), 0);
+          const inputStyle = { width: '100%', minWidth: 0, boxSizing: 'border-box' };
+          return (
+            <fieldset style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 10, margin: '10px 0', minWidth: 0 }}>
+              <legend style={{ fontSize: 13, fontWeight: 700, padding: '0 4px' }}>상품별 계약 금액 (부가세 별도)</legend>
+              {items.map((item, idx) => (
+                <div key={idx} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1.2fr) minmax(0,1fr) auto', gap: 6, marginBottom: 6 }}>
+                  <select aria-label={`상품 ${idx + 1}`} style={inputStyle} value={item.product}
+                    onChange={(e) => setItems(items.map((v, j) => (j === idx ? { ...v, product: e.target.value } : v)))}>
+                    <option value="">상품 선택</option>
+                    {CONTRACT_PRODUCTS.map((o) => <option key={o} value={o}>{o === '기타' ? '기타 (직접 입력)' : o}</option>)}
+                  </select>
+                  <input aria-label={`금액 ${idx + 1}`} style={inputStyle} type="number" inputMode="numeric" min="0"
+                    placeholder="금액(원)" value={item.amount}
+                    onChange={(e) => setItems(items.map((v, j) => (j === idx ? { ...v, amount: e.target.value } : v)))} />
+                  <button type="button" className="gw-secondary-button" disabled={items.length <= 1}
+                    onClick={() => setItems(items.filter((_, j) => j !== idx))}>삭제</button>
+                  {item.product === '기타' && (
+                    <input aria-label={`기타 상품명 ${idx + 1}`} style={{ ...inputStyle, gridColumn: '1 / -1' }}
+                      placeholder="상품명을 직접 적으세요" value={item.custom || ''}
+                      onChange={(e) => setItems(items.map((v, j) => (j === idx ? { ...v, custom: e.target.value } : v)))} />
+                  )}
+                </div>
+              ))}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="gw-secondary-button"
+                  onClick={() => setItems([...items, { product: '', custom: '', amount: '' }])}>+ 상품 추가</button>
+                <b>계약 총액 {won(total)}</b>
+              </div>
+              <p className="gw-crm-small" style={{ margin: '6px 0 0' }}>합계가 계약 금액으로 자동 저장됩니다.</p>
+            </fieldset>
+          );
+        })()}
         <div className="gw-crm-btns">
           <button type="submit" className="gw-primary-button" disabled={busy}>{form.id ? '저장' : '추가'}</button>
           <button type="button" className="gw-secondary-button" onClick={() => setForm(null)}>취소</button>

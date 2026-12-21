@@ -210,6 +210,11 @@ async function ensureCrmTables(env) {
     reason TEXT, source TEXT, checked_date TEXT,
     status TEXT NOT NULL DEFAULT '조사중', company_id TEXT,
     created_by TEXT, created_at TEXT, updated_at TEXT, transferred_at TEXT, transferred_by TEXT)`);
+  // 계약 상품별 금액: 노션 계약 DB는 상품 단일 선택+계약 금액만 있어, 상품별 행은 D1에 두고
+  // 합계는 노션 '계약 금액' 숫자에 동기화한다(대시보드·월별 차트 집계는 기존 그대로).
+  await run(env, `CREATE TABLE IF NOT EXISTS crm_contract_items (
+    contract_id TEXT NOT NULL, idx INTEGER NOT NULL, product TEXT NOT NULL, amount INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (contract_id, idx))`);
   // 기존 표에 블로그·휴대폰·제안 상품 칸 추가(있으면 건너뜀, 기존 데이터 유지).
   const cols = await all(env, 'PRAGMA table_info(sales_prospects)');
   const have = new Set(cols.map((c) => c.name));
@@ -283,6 +288,38 @@ async function existingRow(env, id) {
   return toRow(page);
 }
 
+
+// ---- 계약 상품별 금액 ----
+// 입력 _items: [{product, amount}] 배열. 있으면 합계를 계약 금액 필드에 넣어 노션에 저장한다.
+function cleanContractItems(raw) {
+  if (!Array.isArray(raw)) return null;
+  const items = [];
+  for (const item of raw.slice(0, 30)) {
+    const product = String(item?.product || '').trim().slice(0, 100);
+    const amount = Math.round(Number(String(item?.amount ?? '').replace(/,/g, '')) || 0);
+    if (!product && !amount) continue;
+    if (!product) fail(400, '상품별 금액의 상품명을 적으세요.', 'contract_item_product_required');
+    if (!Number.isFinite(amount) || amount < 0) fail(400, '상품별 금액은 0원 이상 숫자로 적으세요.', 'contract_item_amount_invalid');
+    items.push({ product, amount });
+  }
+  return items;
+}
+const contractAmountField = (schema) => schema.find((f) => f.type === 'number' && /계약\s*금액/.test(f.name))?.name
+  || schema.find((f) => f.type === 'number' && /금액/.test(f.name))?.name;
+async function saveContractItems(env, contractId, items) {
+  await run(env, 'DELETE FROM crm_contract_items WHERE contract_id=?', contractId);
+  for (let i = 0; i < items.length; i += 1) {
+    await run(env, 'INSERT INTO crm_contract_items (contract_id, idx, product, amount) VALUES (?,?,?,?)',
+      contractId, i, items[i].product, items[i].amount);
+  }
+}
+async function attachContractItems(env, rows) {
+  if (!rows.length) return rows;
+  const itemRows = await all(env, 'SELECT contract_id, product, amount FROM crm_contract_items ORDER BY contract_id, idx');
+  const byId = {};
+  for (const r of itemRows) (byId[r.contract_id] ||= []).push({ product: r.product, amount: r.amount });
+  return rows.map((row) => ({ ...row, items: byId[row.id] || [] }));
+}
 
 // ---- CSV·엑셀 일괄 등록(업체관리) ----
 const IMPORT_COLS = ['업체명','지역','업종','홈페이지','홈페이지 상태','블로그 유/무','블로그 주소','전화','휴대폰','이메일','담당자','제안 상품','제안 서비스','근거','출처','확인일'];
@@ -722,9 +759,10 @@ export function register(router) {
     router.add('GET', `${P}/${key}`, async (ctx) => {
       const c = await crmContext(ctx);
       const [rows, schema] = await Promise.all([queryAll(ctx.env, sourceId), schemaOf(ctx.env, sourceId)]);
-      const visible = key === 'targets'
+      let visible = key === 'targets'
         ? rows.filter((r) => canSeeCompany(c, r.id)).map((r) => withAssignee(c, r))
         : rows.filter((r) => canSeeLinked(c, r));
+      if (key === 'contracts') visible = await attachContractItems(ctx.env, visible);
       const extra = key === 'targets' ? { stages: STAGES, owners: OWNERS } : {};
       return { rows: visible, schema, ...extra };
     });
@@ -739,11 +777,17 @@ export function register(router) {
         const ids = inputCompanyIds(schema, body);
         if (!ids.length || ids.some((id) => c.assignments[id] !== c.user.id)) forbid();
       }
+      const contractItems = key === 'contracts' ? cleanContractItems(body._items) : null;
+      if (contractItems?.length) {
+        const amtField = contractAmountField(schema);
+        if (amtField) body[amtField] = contractItems.reduce((sum, i) => sum + i.amount, 0);
+      }
       const page = await notion(ctx.env, '/pages', {
         method: 'POST',
         body: { parent: { data_source_id: sourceId }, properties: toProps(schema, body) },
       });
       const row = toRow(page);
+      if (contractItems) { await saveContractItems(ctx.env, row.id, contractItems); row.items = contractItems; }
       if (key === 'targets') {
         // 등록 시 지정한 담당자가 있으면 그 사람, 없으면 등록한 본인에게 할당한다.
         const assigneeId = body._assigneeUserId && c.members.some((m) => m.id === body._assigneeUserId)
@@ -776,13 +820,21 @@ export function register(router) {
           if (ids.some((id) => c.assignments[id] !== c.user.id)) forbid();
         }
       }
+      const contractItems = key === 'contracts' ? cleanContractItems(body._items) : null;
+      if (contractItems?.length) {
+        const amtField = contractAmountField(schema);
+        if (amtField) body[amtField] = contractItems.reduce((sum, i) => sum + i.amount, 0);
+      }
       const properties = toProps(schema, body, { partial: true });
-      if (!Object.keys(properties).length) fail(400, '바꿀 내용이 없습니다.', 'nothing_to_update');
-      const page = await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, {
-        method: 'PATCH',
-        body: { properties },
-      });
+      if (!Object.keys(properties).length && !contractItems) fail(400, '바꿀 내용이 없습니다.', 'nothing_to_update');
+      const page = Object.keys(properties).length
+        ? await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`, {
+          method: 'PATCH',
+          body: { properties },
+        })
+        : await notion(ctx.env, `/pages/${encodeURIComponent(ctx.params.id)}`);
       const row = toRow(page);
+      if (contractItems) { await saveContractItems(ctx.env, row.id, contractItems); row.items = contractItems; }
       return key === 'targets' ? withAssignee(c, row) : row;
     });
 
@@ -796,6 +848,7 @@ export function register(router) {
         body: { archived: true },
       });
       if (key === 'targets') await run(ctx.env, 'DELETE FROM crm_assignments WHERE company_id=?', ctx.params.id);
+      if (key === 'contracts') await run(ctx.env, 'DELETE FROM crm_contract_items WHERE contract_id=?', ctx.params.id);
       return { ok: true, id: ctx.params.id };
     });
   }
