@@ -9,12 +9,13 @@ import SystemUsagePanel from '../../components/admin/SystemUsagePanel.jsx';
 import EmployeeProfilePanel from '../../components/admin/EmployeeProfilePanel.jsx';
 import WebmailAccountAdminPanel from '../../components/admin/WebmailAccountAdminPanel.jsx';
 import ActivityLogPanel from '../../components/admin/ActivityLogPanel.jsx';
+import AiTokenAdminPanel from '../../components/admin/AiTokenAdminPanel.jsx';
 
 const PartnerAdminPanel = lazy(() => import('../../components/admin/PartnerAdminPanel.jsx'));
 import { EMPTY_DIRECTORY, getAdminOverview } from '../../services/adminOverviewService.js';
 
-const EMPTY_OVERVIEW = { directory: null, usage: null, approval: null, popups: null };
-const KNOWN_SECTIONS = ['membership', 'employee', 'organization', 'widgets', 'usage', 'webmail', 'activity', 'partners'];
+const EMPTY_OVERVIEW = { directory: null, usage: null, approval: null, popups: null, tokens: null };
+const KNOWN_SECTIONS = ['membership', 'employee', 'ai-tokens', 'organization', 'widgets', 'usage', 'webmail', 'activity', 'partners'];
 
 export default function AdminPage() {
   const [overview, setOverview] = useState(EMPTY_OVERVIEW);
@@ -35,6 +36,7 @@ export default function AdminPage() {
         usage: result.usage.data,
         approval: null,
         popups: null,
+        tokens: result.tokens?.ok ? (result.tokens.data?.tokens ?? []) : null,
       });
     } finally {
       setLoading(false);
@@ -60,6 +62,7 @@ export default function AdminPage() {
           usage={overview.usage}
           approval={overview.approval}
           popups={overview.popups}
+          tokens={overview.tokens}
           loading={loading}
           onReload={load}
         />
@@ -72,6 +75,7 @@ export default function AdminPage() {
           </nav>
           {section === 'membership' && <MembershipApprovalPanel directory={directory} />}
           {section === 'employee' && <EmployeeProfilePanel directory={directory} />}
+          {section === 'ai-tokens' && <AiTokenAdminPanel />}
           {section === 'organization' && <OrganizationManagementPanel directory={directory} onReload={load} />}
           {section === 'widgets' && <DashboardWidgetPanel directory={directory} />}
           {section === 'usage' && <SystemUsagePanel usage={overview.usage} loading={loading} onReload={load} />}

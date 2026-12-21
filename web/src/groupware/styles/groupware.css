@@ -9008,3 +9008,29 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
   .gw-crm-modal-head { padding: 12px 14px; }
   .gw-crm-modal-body { padding: 12px 14px 16px; }
 }
+
+/* AI API 토큰 관리 (관리자) */
+.gw-ai-token-issue { display: grid; gap: 10px; }
+.gw-ai-token-issue-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.gw-ai-token-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.gw-ai-token-bulk .gw-field-hint { flex: 1 1 260px; font-size: 13px; }
+.gw-ai-token-issued { display: grid; gap: 10px; border: 1px solid #c0dde0; border-radius: 12px; padding: 13px 15px; background: #f5fbfb; }
+.gw-ai-token-issued-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.gw-ai-token-issued-head h3 { margin: 0; font-size: 15px; color: var(--gw-navy-950); }
+.gw-ai-token-issued-head .gw-secondary-button { margin-left: auto; }
+.gw-ai-token-warning { color: var(--gw-warning); font-size: 13px; font-weight: 700; }
+.gw-ai-token-issued-row { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid #c0dde0; }
+.gw-ai-token-issued-value { display: flex; align-items: center; gap: 8px; }
+.gw-ai-token-issued-value input { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.gw-ai-token-history { display: grid; gap: 8px; }
+.gw-ai-token-history-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gw-ai-token-history-head h3 { margin: 0; font-size: 15px; color: var(--gw-navy-950); }
+.gw-ai-token-table td small { color: var(--gw-muted); }
+.gw-ai-token-active { color: var(--gw-success); font-weight: 700; }
+.gw-ai-token-revoked { color: var(--gw-muted); }
+.gw-ai-token-table td:last-child { white-space: nowrap; }
+@media (max-width: 720px) {
+  .gw-ai-token-issue-grid { grid-template-columns: 1fr; }
+  .gw-ai-token-issued-value { flex-wrap: wrap; }
+  .gw-ai-token-issued-head .gw-secondary-button { margin-left: 0; }
+}
