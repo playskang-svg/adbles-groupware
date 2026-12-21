@@ -351,7 +351,7 @@ export default function TalkPage() {
                 onClick={() => navigate(`/talk/${room.id}`)} aria-current={room.id === roomId ? 'true' : undefined}>
                 <Avatar room={room} />
                 <span className="gw-talk-room-main">
-                  <strong>{room.title}</strong>
+                  <strong>{room.title}{room.kind === 'group' ? ` (${room.members.length}명)` : ''}</strong>
                   <small>{room.last_message_preview || (room.kind === 'group' ? `${room.members.length}명이 참여 중` : '새 대화')}</small>
                 </span>
                 <span className="gw-talk-room-meta">
