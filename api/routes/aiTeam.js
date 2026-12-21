@@ -26,6 +26,30 @@ async function profileByLogin(env, loginId) {
 // 기존 chat.js 방 구조(chat_rooms/chat_room_members/chat_messages)를 그대로 쓴다. 참여자만 접근 가능.
 const CHAT_DISPLAY = "COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),p.name,'')";
 
+// 회의 상태(meeting_status): idle(대기) / in_meeting(회의 중) / ended(종료).
+// 배포 워크플로가 마이그레이션을 적용하지 않으므로 열을 멱등하게 추가한다(모듈 캐시로 1회만).
+const MEETING_STATUSES = ['idle', 'in_meeting', 'ended'];
+const normalizeMeetingStatus = (v) => {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (['in_meeting','meeting','open','started','진행중','회의중'].includes(s)) return 'in_meeting';
+  if (['ended','closed','finished','종료'].includes(s)) return 'ended';
+  if (['idle','waiting','대기'].includes(s)) return 'idle';
+  return null;
+};
+let meetingColumnsReady = null;
+function ensureMeetingColumns(env) {
+  if (!meetingColumnsReady) {
+    meetingColumnsReady = (async () => {
+      const cols = await all(env, 'PRAGMA table_info(chat_rooms)');
+      const has = (n) => cols.some((c) => c.name === n);
+      if (!has('meeting_status')) await run(env, "ALTER TABLE chat_rooms ADD COLUMN meeting_status TEXT NOT NULL DEFAULT 'idle'");
+      if (!has('meeting_started_at')) await run(env, 'ALTER TABLE chat_rooms ADD COLUMN meeting_started_at TEXT');
+      if (!has('meeting_ended_at')) await run(env, 'ALTER TABLE chat_rooms ADD COLUMN meeting_ended_at TEXT');
+    })().catch((e) => { meetingColumnsReady = null; throw e; });
+  }
+  return meetingColumnsReady;
+}
+
 async function aiRoomMembers(env, roomIds) {
   if (!roomIds.length) return new Map();
   const rows = await all(env,
@@ -45,12 +69,17 @@ const aiRoomShape = (r, members, userId) => {
   const title = r.kind === 'direct' ? (others[0]?.display_name || '(알 수 없음)') : (r.name || others.map((m) => m.display_name).join(', '));
   return { room_id: r.id, kind: r.kind, title, room_title: r.name || null, member_count: members.length,
            members, unread_count: r.unread ?? 0, last_message_at: r.last_message_at,
-           last_message_preview: r.last_message_preview, created_at: r.created_at };
+           last_message_preview: r.last_message_preview, created_at: r.created_at,
+           meeting_status: normalizeMeetingStatus(r.meeting_status) || 'idle',
+           meeting_started_at: r.meeting_started_at || null,
+           meeting_ended_at: r.meeting_ended_at || null };
 };
 
 async function aiListRooms(env, userId, roomId = null) {
+  await ensureMeetingColumns(env);
   const rooms = await all(env,
     `SELECT r.id, r.kind, r.name, r.created_at, r.last_message_at, r.last_message_preview,
+            r.meeting_status, r.meeting_started_at, r.meeting_ended_at,
             (SELECT COUNT(*) FROM chat_messages c WHERE c.room_id=r.id AND c.sender_id<>?1 AND c.created_at>m.last_read_at) AS unread
        FROM chat_room_members m JOIN chat_rooms r ON r.id=m.room_id
       WHERE m.user_id=?1 ${roomId ? 'AND r.id=?2' : ''}
@@ -61,8 +90,9 @@ async function aiListRooms(env, userId, roomId = null) {
 }
 
 async function aiAssertRoomMember(env, roomId, userId) {
+  await ensureMeetingColumns(env);
   const row = await first(env,
-    'SELECT r.id, r.kind, r.name FROM chat_room_members m JOIN chat_rooms r ON r.id=m.room_id WHERE m.room_id=? AND m.user_id=?',
+    'SELECT r.id, r.kind, r.name, r.meeting_status, r.meeting_started_at, r.meeting_ended_at FROM chat_room_members m JOIN chat_rooms r ON r.id=m.room_id WHERE m.room_id=? AND m.user_id=?',
     String(roomId || ''), userId);
   if (!row) fail(404, '대화방을 찾을 수 없습니다.', 'room_not_found');
   return row;
@@ -200,6 +230,9 @@ export function register(router) {
     const { user } = await requireMember(ctx);
     const body = await ctx.body();
     const title = String(body.room_title ?? body.name ?? '').trim().slice(0, 40);
+    const meetingStatus = body.meeting_status === undefined ? 'idle' : normalizeMeetingStatus(body.meeting_status);
+    if (!meetingStatus) fail(400, 'meeting_status는 idle/in_meeting/ended 중 하나입니다.', 'invalid_meeting_status');
+    await ensureMeetingColumns(ctx.env);
     const loginIds = [...new Set((Array.isArray(body.login_ids) ? body.login_ids : []).map((v) => String(v).trim().toLowerCase()).filter(Boolean))];
     const memberIds = [...new Set((Array.isArray(body.member_ids) ? body.member_ids : []).map(String).filter(Boolean))];
     const profiles = [];
@@ -239,7 +272,8 @@ export function register(router) {
     }
     const id = uuid();
     await batch(ctx.env, [
-      stmt(ctx.env, "INSERT INTO chat_rooms (id,kind,name,created_by,created_at) VALUES (?,'group',?,?,?)", id, title || null, user.id, now),
+      stmt(ctx.env, "INSERT INTO chat_rooms (id,kind,name,created_by,created_at,meeting_status,meeting_started_at) VALUES (?,'group',?,?,?,?,?)",
+        id, title || null, user.id, now, meetingStatus, meetingStatus === 'in_meeting' ? now : null),
       ...[user.id, ...others.map((p) => p.id)].map((uid) =>
         stmt(ctx.env, 'INSERT INTO chat_room_members (room_id,user_id,joined_at,last_read_at) VALUES (?,?,?,?)', id, uid, now, now)),
     ]);
@@ -253,7 +287,7 @@ export function register(router) {
     await ensureAiTeam(ctx.env);
     const { user } = await requireMember(ctx);
     const roomId = String(ctx.params.roomId || '');
-    await aiAssertRoomMember(ctx.env, roomId, user.id);
+    const roomRow = await aiAssertRoomMember(ctx.env, roomId, user.id);
     const limit = Math.min(Math.max(parseInt(ctx.query.limit, 10) || 50, 1), 200);
     const cursorTime = async (value) => {
       if (!value) return null;
@@ -282,9 +316,35 @@ export function register(router) {
       const others = await all(ctx.env, 'SELECT user_id FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
       ctx.execCtx.waitUntil(Promise.all(others.map((o) => pushToUser(ctx.env, o.user_id, 'chat_reads', 'UPDATE', { room_id: roomId, user_id: user.id, last_read_at: at }))));
     }
-    return { room_id: roomId, messages,
+    return { room_id: roomId,
+             meeting_status: normalizeMeetingStatus(roomRow.meeting_status) || 'idle',
+             meeting_started_at: roomRow.meeting_started_at || null,
+             meeting_ended_at: roomRow.meeting_ended_at || null,
+             messages,
              next_before: messages.length ? messages[0].id : null,
              next_after: messages.length ? messages[messages.length - 1].id : null };
+  });
+
+  // 회의 상태 변경: 참여자만. {meeting_status:'in_meeting'|'ended'|'idle'}
+  // in_meeting이면 시작 시각 기록, ended면 종료 시각 기록(상주 회의 종료 선언용).
+  router.add('POST', '/api/gw/ai/chat/rooms/:roomId/meeting', async (ctx) => {
+    await ensureAiTeam(ctx.env);
+    const { user } = await requireMember(ctx);
+    const roomId = String(ctx.params.roomId || '');
+    await aiAssertRoomMember(ctx.env, roomId, user.id);
+    const body = await ctx.body();
+    const status = normalizeMeetingStatus(body.meeting_status ?? body.status);
+    if (!status) fail(400, 'meeting_status는 idle/in_meeting/ended 중 하나입니다.', 'invalid_meeting_status');
+    const now = nowIso();
+    await run(ctx.env,
+      `UPDATE chat_rooms SET meeting_status=?,
+         meeting_started_at=CASE WHEN ?='in_meeting' THEN ? ELSE meeting_started_at END,
+         meeting_ended_at=CASE WHEN ?='ended' THEN ? WHEN ?='in_meeting' THEN NULL ELSE meeting_ended_at END
+       WHERE id=?`, status, status, now, status, now, status, roomId);
+    const room = (await aiListRooms(ctx.env, user.id, roomId))[0];
+    const others = await all(ctx.env, 'SELECT user_id FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);
+    ctx.execCtx.waitUntil(Promise.all(others.map((o) => pushToUser(ctx.env, o.user_id, 'chat_rooms', 'UPDATE', { ...room, id: room.room_id }))));
+    return room;
   });
 
   // 그룹톡 발송: room_id 지정(단톡방 포함) 또는 receiver_login_id 1:1(기존 호환).
