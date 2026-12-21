@@ -36,7 +36,7 @@ function LetterRoute() {
 }
 
 function TalkRoute() {
-  return <LazyBoundary message="그룹톡을 불러오고 있습니다."><TalkPage /></LazyBoundary>;
+  return <LazyBoundary message="회의실을 불러오고 있습니다."><TalkPage /></LazyBoundary>;
 }
 
 function WebmailRoute() {

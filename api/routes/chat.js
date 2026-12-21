@@ -275,10 +275,17 @@ export function register(router) {
     const roomId = String(p.p_room_id || '');
     await assertMemberOf(env, roomId, user.id);
     const limit = Math.min(Math.max(parseInt(p.p_limit, 10) || 100, 1), 200);
-    // 가장 최근 limit 건을 시간순으로.
-    const rows = await all(env,
-      `SELECT c.*, ${DISPLAY} AS sender_name FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
-        WHERE c.room_id=? ORDER BY c.created_at DESC LIMIT ?`, roomId, limit);
+    const beforeId = String(p.p_before_id || '');
+    // 가장 최근 limit 건을 시간순으로. p_before_id 를 주면 그 글보다 앞선 내역을 이어서 준다(회의 내역 전체 조회).
+    const rows = beforeId
+      ? await all(env,
+        `SELECT c.*, ${DISPLAY} AS sender_name FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
+          WHERE c.room_id=? AND (c.created_at < (SELECT created_at FROM chat_messages WHERE id=?)
+            OR (c.created_at = (SELECT created_at FROM chat_messages WHERE id=?) AND c.id < ?))
+          ORDER BY c.created_at DESC, c.id DESC LIMIT ?`, roomId, beforeId, beforeId, beforeId, limit)
+      : await all(env,
+        `SELECT c.*, ${DISPLAY} AS sender_name FROM chat_messages c LEFT JOIN profiles p ON p.id=c.sender_id
+          WHERE c.room_id=? ORDER BY c.created_at DESC, c.id DESC LIMIT ?`, roomId, limit);
     const messages = rows.reverse().map(({ sender_name, ...r }) => toMsg(r, sender_name));
     // 상대가 어디까지 읽었는지(내 글 옆의 "1" 계산용). 내 것은 뺀다.
     const reads = await all(env, 'SELECT user_id, last_read_at FROM chat_room_members WHERE room_id=? AND user_id<>?', roomId, user.id);

@@ -6,7 +6,8 @@ import { announceTalkUnread, chatService } from '../../services/chatService.js';
 import PeoplePicker from '../../components/messenger/PeoplePicker.jsx';
 import { CHAT_ACCEPT, CHAT_ALLOWED, CHAT_MAX_BYTES, FileBubble, ImageBubble, timeLabel } from '../../components/messenger/ChatBubbles.jsx';
 
-// 그룹톡 회의실: 왼쪽은 회의실 목록, 오른쪽은 고른 회의실의 실시간 대화. 그룹방=회의실, 1:1방=1:1 회의실.
+// 회의실: 왼쪽은 1:1 회의와 그룹 회의로 나눈 목록, 오른쪽은 고른 회의실의 실시간 대화.
+// 회의 내역은 삭제하지 않고 모두 남기며, 이전 내역은 '더 보기'로 끝까지 불러온다.
 // 회의는 종료 선언 전까지 상주·실시간 대화 유지(meeting_status=in_meeting).
 // 주소: /talk(목록), /talk/<방 id>(대화), /talk?with=<직원 id>(그 사람과의 1:1 방을 열거나 만든다).
 
@@ -113,6 +114,8 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const endRef = useRef(null);
   const fileRef = useRef(null);
   const inputRef = useRef(null);
@@ -122,7 +125,7 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
     let alive = true;
     setMessages([]); setReads({}); setError(''); setLoading(true);
     chatService.history(room.id)
-      .then(({ messages: rows, reads: list }) => { if (!alive) return; setMessages(rows); setReads(Object.fromEntries(list.map((r) => [r.user_id, r.last_read_at]))); toBottom(); chatService.markRead(room.id).catch(() => {}); })
+      .then(({ messages: rows, reads: list }) => { if (!alive) return; setMessages(rows); setHasOlder(rows.length >= 100); setReads(Object.fromEntries(list.map((r) => [r.user_id, r.last_read_at]))); toBottom(); chatService.markRead(room.id).catch(() => {}); })
       .catch(() => alive && setError('대화 내역을 불러오지 못했습니다.'))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
@@ -191,13 +194,26 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
     try { onRoomChange(await chatService.renameRoom(room.id, name)); } catch (problem) { setError(problem?.message || '이름을 바꾸지 못했습니다.'); }
   };
   const leave = async () => {
-    if (!window.confirm(`'${room.title}' 회의실에서 나갈까요? 나가면 이 대화를 다시 볼 수 없습니다.`)) return;
+    if (!window.confirm(`'${room.title}' 회의실에서 나갈까요? 회의 내역은 그대로 남습니다.`)) return;
     try { await chatService.leaveRoom(room.id); onLeft(room.id); } catch (problem) { setError(problem?.message || '나가지 못했습니다.'); }
   };
 
   const setMeeting = async (status) => {
     try { onRoomChange(await chatService.setMeetingStatus(room.id, status)); }
     catch (problem) { setError(problem?.message || '회의 상태를 바꾸지 못했습니다.'); }
+  };
+
+  // 회의 내역 전체 보기: 가장 오래된 글보다 앞선 내역을 이어 붙인다.
+  const loadOlder = async () => {
+    const first = messages.find((m) => !m.pending);
+    if (!first || loadingOlder) return;
+    setLoadingOlder(true);
+    try {
+      const { messages: rows } = await chatService.history(room.id, 100, first.id);
+      setMessages((prev) => [...rows.filter((r) => !prev.some((m) => m.id === r.id)), ...prev]);
+      setHasOlder(rows.length >= 100);
+    } catch { setError('이전 회의 내역을 불러오지 못했습니다.'); }
+    finally { setLoadingOlder(false); }
   };
 
   const others = room.members.filter((m) => m.user_id !== me);
@@ -226,7 +242,10 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
       </header>
 
       <div className="gw-talk-log" role="log" aria-live="polite">
-        {loading && <p className="gw-talk-empty">대화 내역을 불러오는 중…</p>}
+        {loading && <p className="gw-talk-empty">회의 내역을 불러오는 중…</p>}
+        {!loading && hasOlder && (
+          <p className="gw-talk-older"><button type="button" onClick={loadOlder} disabled={loadingOlder}>{loadingOlder ? '불러오는 중…' : '이전 회의 내역 더 보기'}</button></p>
+        )}
         {!loading && messages.length === 0 && !error && <p className="gw-talk-empty">첫 메시지를 보내 보세요.</p>}
         {messages.map((m, index) => {
           const prev = messages[index - 1];
@@ -264,7 +283,7 @@ function Conversation({ room, me, onBack, onRoomChange, onLeft, incoming, readEv
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" /></svg>
         </button>
       </form>
-      <p className="gw-talk-note">대화와 첨부파일(20MB까지)은 30일 뒤 자동으로 삭제됩니다.</p>
+      <p className="gw-talk-note">회의 내역은 삭제하지 않고 모두 남깁니다. 첨부파일은 20MB까지 보낼 수 있습니다.</p>
 
       {adding && <AddMembersDialog room={room} onClose={() => setAdding(false)} onDone={(next) => { setAdding(false); onRoomChange(next); }} />}
     </section>
@@ -343,7 +362,7 @@ export default function TalkPage() {
     <div className={`gw-talk${roomId ? ' has-room' : ''}`}>
       <aside className="gw-talk-side" aria-label="회의실 목록">
         <header className="gw-talk-side-head">
-          <h1>그룹톡 회의실</h1>
+          <h1>회의실</h1>
           <button type="button" className="gw-primary-button" onClick={() => setCreating(true)}>새 회의실</button>
         </header>
         {error && !roomId && <p className="gw-talk-error" role="alert">{error}</p>}
@@ -351,18 +370,20 @@ export default function TalkPage() {
         {!loading && list.length === 0 && (
           <div className="gw-talk-empty">
             <p>아직 회의실이 없습니다.</p>
-            <p>‘새 회의실’로 직원을 골라 1:1 회의 또는 회의실을 시작하세요.</p>
+            <p>‘새 회의실’로 직원을 골라 1:1 회의 또는 그룹 회의를 시작하세요.</p>
           </div>
         )}
-        <ul className="gw-talk-rooms">
-          {list.map((room) => (
+        {(() => {
+          const groups = list.filter((r) => r.kind === 'group');
+          const directs = list.filter((r) => r.kind !== 'group');
+          const roomItem = (room) => (
             <li key={room.id}>
               <button type="button" className={`gw-talk-room${room.id === roomId ? ' is-active' : ''}${room.unread ? ' is-unread' : ''}`}
                 onClick={() => navigate(`/talk/${room.id}`)} aria-current={room.id === roomId ? 'true' : undefined}>
                 <Avatar room={room} />
                 <span className="gw-talk-room-main">
-                  <strong>{room.title}{room.kind === 'group' ? ` (${room.members.length}명)` : ' (1:1 회의실)'}{room.meeting_status === 'in_meeting' ? ' · 회의 중' : ''}</strong>
-                  <small>{room.last_message_preview || (room.kind === 'group' ? `${room.members.length}명이 참여 중` : '1:1 회의실')}</small>
+                  <strong><span className={`gw-talk-kind${room.kind === 'group' ? ' is-group' : ''}`}>{room.kind === 'group' ? '그룹' : '1:1'}</span>{room.title}{room.kind === 'group' ? ` (${room.members.length}명)` : ''}{room.meeting_status === 'in_meeting' ? ' · 회의 중' : room.meeting_status === 'ended' ? ' · 회의 종료' : ''}</strong>
+                  <small>{room.last_message_preview || (room.kind === 'group' ? `${room.members.length}명이 참여 중` : '1:1 회의')}</small>
                 </span>
                 <span className="gw-talk-room-meta">
                   <time>{listTime(room.last_message_at || room.created_at)}</time>
@@ -370,8 +391,15 @@ export default function TalkPage() {
                 </span>
               </button>
             </li>
-          ))}
-        </ul>
+          );
+          const section = (label, rooms) => rooms.length > 0 && (
+            <section key={label} className="gw-talk-section" aria-label={label}>
+              <h2 className="gw-talk-section-head">{label} <span>{rooms.length}</span></h2>
+              <ul className="gw-talk-rooms">{rooms.map(roomItem)}</ul>
+            </section>
+          );
+          return <div className="gw-talk-sections">{section('그룹 회의', groups)}{section('1:1 회의', directs)}</div>;
+        })()}
       </aside>
 
       <div className="gw-talk-main">
@@ -388,7 +416,7 @@ export default function TalkPage() {
           />
         ) : (
           <div className="gw-talk-placeholder">
-            {notFound ? <p role="alert">회의실을 찾을 수 없습니다. 대화가 30일이 지나 정리되었거나 회의실에서 나갔을 수 있습니다.</p> : (
+            {notFound ? <p role="alert">회의실을 찾을 수 없습니다. 회의실에서 나갔을 수 있습니다. 회의 내역은 그대로 남아 있습니다.</p> : (
               <>
                 <span aria-hidden="true">💬</span>
                 <p>왼쪽에서 회의실을 고르거나 새 회의실을 시작하세요.</p>
