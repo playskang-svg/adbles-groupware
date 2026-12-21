@@ -1,5 +1,6 @@
 // 사용자 활동 기준 접속·업무 로그 (페이지 이동 + API 쓰기 행동 전체).
-// 단순 하트비트/창 켜두기는 기록하지 않고 실제 페이지 이동과 업무 조작만 D1에 저장한다.
+// AI 활동(토큰 로그인·상주 heartbeat·회의실/레터 조회·발송)도 빠짐없이 기록한다.
+// 브라우저 접속 유지용 rpc touch_presence/get_online_profiles 폴링만 중복이라 제외한다.
 import { all, first, run, uuid, nowIso } from '../lib/db.js';
 import { getEffectiveRole, requireUser } from '../lib/auth.js';
 
@@ -32,6 +33,18 @@ const SKIP_API_PATTERNS = [
 
 function labelForApi(method, pathname, body) {
   const m = method.toUpperCase();
+  if (pathname === '/api/gw/ai/auth/token') return 'AI 로그인 (토큰 인증)';
+  if (pathname === '/api/gw/ai/presence') return 'AI 상주 heartbeat';
+  if (pathname === '/api/gw/ai/me') return 'AI 내 정보 조회';
+  if (pathname === '/api/gw/ai/org') return 'AI 조직도 조회';
+  if (pathname === '/api/gw/ai/tokens') return m === 'POST' ? 'AI 토큰 발급' : 'AI 토큰 목록 조회';
+  if (pathname === '/api/gw/ai/tokens/revoke') return 'AI 토큰 폐기';
+  if (pathname === '/api/gw/ai/letters') return m === 'POST' ? 'AI 사내레터 발송' : 'AI 사내레터 조회';
+  if (pathname === '/api/gw/ai/chat/rooms') return m === 'POST' ? 'AI 회의실 생성' : 'AI 회의실 목록 조회';
+  if (/^\/api\/gw\/ai\/chat\/rooms\/[^/]+\/messages$/.test(pathname)) return 'AI 회의실 메시지 조회';
+  if (/^\/api\/gw\/ai\/chat\/rooms\/[^/]+\/meeting$/.test(pathname)) return 'AI 회의 상태 변경';
+  if (pathname === '/api/gw/ai/chat/messages') return 'AI 회의실 메시지 발송';
+  if (pathname.startsWith('/api/gw/ai/')) return `AI 활동 (${m} ${pathname.replace(/^\/api\/gw/, '')})`;
   if (pathname.startsWith('/api/gw/crm/prospects/transfer')) return '조사대상 업체관리 넘기기';
   if (pathname.startsWith('/api/gw/crm/prospects/import')) return '조사대상 CSV·엑셀 업로드';
   if (/^\/api\/gw\/crm\/prospects\/[^/]+$/.test(pathname)) {
@@ -66,7 +79,7 @@ function labelForApi(method, pathname, body) {
     return '웹메일 작업';
   }
   if (pathname.startsWith('/api/gw/letters')) return m === 'POST' ? '사내레터 작성·발송' : '사내레터 작업';
-  if (pathname.startsWith('/api/gw/chat')) return m === 'POST' ? '그룹톡 메시지 전송' : '그룹톡 작업';
+  if (pathname.startsWith('/api/gw/chat')) return m === 'POST' ? '회의실 메시지 전송' : '회의실 작업';
   if (pathname.startsWith('/api/gw/partner-admin')) return '파트너 관리 작업';
   if (pathname.startsWith('/api/gw/identity')) return '직원·조직 정보 변경';
   if (pathname.startsWith('/api/gw/auth/login')) return '로그인';
@@ -96,6 +109,10 @@ function safeDetail(body, pathname) {
     body.subject,
     body.companyName,
     body.label,
+    body.login_id ? `대상: ${body.login_id}` : '',
+    body.receiver_login_id ? `받는 사람: ${body.receiver_login_id}` : '',
+    body.room_title || body.room_id ? `회의실: ${body.room_title || body.room_id}` : '',
+    body.meeting_status ? `회의 상태: ${body.meeting_status}` : '',
     Array.isArray(body.ids) ? `${body.ids.length}건` : '',
     Array.isArray(body.rows) ? `${body.rows.length}행` : '',
     body.status ? `상태: ${body.status}` : '',
@@ -105,14 +122,22 @@ function safeDetail(body, pathname) {
   return pathname.replace(/^\/api\/gw/, '').slice(0, 140);
 }
 
-// API 쓰기 요청(POST/PUT/PATCH/DELETE) 성공 시 자동으로 활동 로그를 남긴다.
+// API 성공 시 자동으로 활동 로그를 남긴다(쓰기 전체 + AI 조회 + AI 토큰 로그인).
 export async function recordApiActivity(ctx, parsedBody) {
   try {
     const method = ctx.request.method.toUpperCase();
-    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return;
     const pathname = ctx.url.pathname;
+    // 쓰기 행동 전체 + AI 조회(GET /api/gw/ai/*)까지 기록한다.
+    const isAiRead = method === 'GET' && pathname.startsWith('/api/gw/ai/');
+    if (!isAiRead && !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return;
     if (SKIP_API_PATTERNS.some((re) => re.test(pathname))) return;
-    const user = await ctx.user();
+    let user = await ctx.user();
+    // AI 토큰 로그인은 Bearer 없이 본문 login_id+token 으로 오므로 계정을 찾아 기록한다.
+    if (!user?.id && pathname === '/api/gw/ai/auth/token' && parsedBody?.login_id) {
+      user = await first(ctx.env,
+        `SELECT p.id FROM profiles p WHERE lower(p.login_id)=? AND p.membership_status='approved'`,
+        String(parsedBody.login_id).trim().toLowerCase());
+    }
     if (!user?.id) return;
     await ensureActivityTable(ctx.env);
     const ip = ctx.request.headers.get('cf-connecting-ip') || ctx.request.headers.get('x-forwarded-for') || '';
@@ -229,5 +254,30 @@ export function register(router) {
         todayActiveUsers: new Set(todayRows.map((r) => r.user_id)).size,
       },
     };
+  });
+  // AI 무활동 점검: 관리자 이상이 AI별 마지막 활동·접속·오늘 활동 수를 본다.
+  router.add('GET', '/api/gw/activity/ai-summary', async (ctx) => {
+    const user = await requireUser(ctx);
+    const role = await getEffectiveRole(ctx.env, user.id);
+    if (role !== 'super_admin' && role !== 'admin') {
+      return { members: [], note: '관리자만 볼 수 있습니다.' };
+    }
+    await ensureActivityTable(ctx.env);
+    const minutes = Math.min(1440, Math.max(5, parseInt(ctx.query.minutes || '35', 10) || 35));
+    const rows = await all(ctx.env,
+      `SELECT p.id, p.login_id, COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),p.name) AS display_name,
+              d.name AS department_name, p.last_seen_at,
+              (SELECT MAX(l.created_at) FROM user_activity_logs l WHERE l.user_id=p.id) AS last_activity_at,
+              (SELECT COUNT(*) FROM user_activity_logs l WHERE l.user_id=p.id AND l.created_at>=date('now','start of day')) AS today_count,
+              (SELECT MAX(t.last_used_at) FROM api_tokens t WHERE t.user_id=p.id AND t.revoked_at IS NULL) AS token_last_used_at
+         FROM profiles p LEFT JOIN departments d ON d.id=p.department_id
+        WHERE p.member_type='ai' AND p.membership_status='approved' AND p.employment_status<>'resigned'
+        ORDER BY p.org_sort, p.login_id`).catch(() => []);
+    const cutoff = Date.now() - minutes * 60_000;
+    const members = rows.map((r) => {
+      const last = Math.max(Date.parse(r.last_activity_at || '') || 0, Date.parse(r.last_seen_at || '') || 0, Date.parse(r.token_last_used_at || '') || 0);
+      return { ...r, last_active_at: last ? new Date(last).toISOString() : null, inactive: !last || last < cutoff };
+    });
+    return { minutes, checked_at: nowIso(), members, inactive: members.filter((m) => m.inactive) };
   });
 }
