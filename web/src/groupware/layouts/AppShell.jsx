@@ -34,6 +34,7 @@ function labelForRoute(pathname, search) {
   if (pathname.startsWith('/webmail')) return '웹메일';
   if (pathname.startsWith('/talk')) return '회의실';
   if (pathname.startsWith('/letters')) return '사내레터';
+  if (pathname.startsWith('/work-orders')) return '작업지시서';
   if (pathname.startsWith('/organization')) return '조직도';
   if (pathname.startsWith('/profile')) return '내 프로필';
   if (pathname.startsWith('/search')) return '통합 검색';
@@ -164,7 +165,7 @@ function TopWeather() {
 // 모바일 주메뉴(햄버거). 좁은 화면(760px 이하)에서는 상단 아이콘을 여기로 모은다(2026-12-07 대표 지시).
 const MENU_ICONS = { dashboard: '🏠', organization: '👥', boards: '📋', admin: '🛡️' };
 // 이메일·그룹톡은 메뉴 맨 위 소통 칸(gw-mnav-comm)에 따로 둔다.
-const MENU_ORDER = ['dashboard', 'boards', 'organization'];
+const MENU_ORDER = ['dashboard', 'boards', 'work-orders', 'organization'];
 
 function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0, letter = 0 }) {
   const location = useLocation();

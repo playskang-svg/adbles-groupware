@@ -17,10 +17,11 @@ import { register as registerLetters } from './routes/letters.js';
 import { register as registerCrm } from './routes/crm.js';
 import { register as registerActivity, recordApiActivity } from './routes/activity.js';
 import { register as registerAiTeam } from './routes/aiTeam.js';
+import { register as registerWorkOrders } from './routes/workOrders.js';
 import { ensureAiTeam } from './lib/aiTeam.js';
 
 const router = createRouter();
-[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm, registerActivity, registerAiTeam]
+[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm, registerActivity, registerAiTeam, registerWorkOrders]
   .forEach((register) => register(router));
 
 // rpc 호환 엔드포인트: 프론트의 supabase.rpc(name, params) 가 그대로 여기로 온다.
