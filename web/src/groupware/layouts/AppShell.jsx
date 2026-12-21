@@ -452,7 +452,7 @@ function TopComm({ where, webmail = 0, talk = 0, letter = 0 }) {
 
 
 // 현재 접속자: 재경처럼 지금 접속 중인 직원을 상단에 보여 주고, 이름을 누르면 바로 그 사람과의 1:1 그룹톡 대화가 열린다.
-// 사내레터는 이름 옆 작은 버튼으로 보낸다.
+// 이름 옆 작은 버튼(회의·대화)은 모두 1:1 회의실로 연다.
 // 명단은 실시간 소켓(PresenceHub)이 알려 주고, 열 때와 30초마다 다시 확인한다.
 function TopPresence() {
   const navigate = useNavigate();
@@ -517,10 +517,10 @@ function TopPresence() {
                     >회의</button>
                     <button
                       type="button" className="gw-toppresence-action"
-                      title={`${person.display_name}님에게 사내레터 보내기`}
-                      aria-label={`${person.display_name}님에게 사내레터 보내기`}
-                      onClick={() => go(`/letters?to=${encodeURIComponent(person.profile_id)}&name=${encodeURIComponent(person.display_name)}`)}
-                    >레터</button>
+                      title={`${person.display_name}님과 1:1 대화하기`}
+                      aria-label={`${person.display_name}님과 1:1 대화하기`}
+                      onClick={() => go(`/talk?with=${encodeURIComponent(person.profile_id)}`)}
+                    >대화</button>
                   </>
                 )}
               </li>
