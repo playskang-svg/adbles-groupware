@@ -32,6 +32,15 @@ function employeeItem(usage) {
     : { state: '등록된 직원 없음', tone: ATTENTION };
 }
 
+function aiTokenItem(tokens) {
+  if (!tokens) return { state: '확인 불가', tone: UNKNOWN };
+  const active = tokens.filter((token) => !token.revoked_at);
+  const issued = new Set(active.map((token) => token.login_id)).size;
+  return active.length > 0
+    ? { state: `사용 중 ${active.length}개 · 발급 AI ${issued}명`, tone: OK }
+    : { state: '발급된 토큰 없음', tone: ATTENTION };
+}
+
 function organizationItem(directory) {
   if (!directory) return { state: '확인 불가', tone: UNKNOWN };
   const groups = [
@@ -90,10 +99,11 @@ function cleanupItem(usage) {
 // section 항목은 /admin?section= 주소의 결과 페이지로, to 항목은 전용 화면으로 이동한다.
 // 버튼 박스는 링크 페이지 안에서 구성하므로 이 목록에 따로 두지 않는다.
 // (기능과 저장된 데이터는 그대로이고, /admin?section=buttonboxes 로는 계속 들어갈 수 있다.)
-function buildItems({ directory, usage, approval, popups }) {
+function buildItems({ directory, usage, approval, popups, tokens }) {
   return [
     { key: 'membership', title: '회원 승인', section: 'membership', ...membershipItem(usage) },
     { key: 'employee', title: '직원 프로필·역할', section: 'employee', ...employeeItem(usage) },
+    { key: 'ai-tokens', title: 'AI API 토큰 관리', section: 'ai-tokens', ...aiTokenItem(tokens) },
     { key: 'organization', title: '조직 기준', section: 'organization', ...organizationItem(directory) },
     { key: 'widgets', title: '대시보드 위젯', section: 'widgets', ...widgetItem(usage) },
     { key: 'usage', title: '사용량·첨부 정리', section: 'usage', ...cleanupItem(usage) },
@@ -104,8 +114,8 @@ function buildItems({ directory, usage, approval, popups }) {
   ];
 }
 
-export default function AdminControlIndexPanel({ directory, usage, approval, popups, loading, onReload }) {
-  const items = buildItems({ directory, usage, approval, popups });
+export default function AdminControlIndexPanel({ directory, usage, approval, popups, tokens, loading, onReload }) {
+  const items = buildItems({ directory, usage, approval, popups, tokens });
   const attention = items.filter((item) => item.tone === ATTENTION).length;
   const unknown = items.filter((item) => item.tone === UNKNOWN).length;
 

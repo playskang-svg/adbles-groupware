@@ -1,4 +1,5 @@
 import { getAdminSystemUsage } from './adminUsageService.js';
+import { aiTeamService } from './aiTeamService.js';
 import { getOrganizationDirectory } from './organizationService.js';
 
 export const EMPTY_DIRECTORY = { departments: [], positions: [], jobTitles: [], roles: [] };
@@ -14,12 +15,13 @@ async function settle(load) {
 }
 
 export async function getAdminOverview() {
-  const [directory, usage, approval, popups] = await Promise.all([
+  const [directory, usage, approval, popups, tokens] = await Promise.all([
     settle(getOrganizationDirectory),
     settle(getAdminSystemUsage),
     Promise.resolve({ ok: true, data: null }),
     Promise.resolve({ ok: true, data: null }),
+    settle(aiTeamService.tokens),
   ]);
 
-  return { directory, usage, approval, popups };
+  return { directory, usage, approval, popups, tokens };
 }
