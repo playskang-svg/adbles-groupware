@@ -19,6 +19,7 @@ export const AI_ROSTER = [
   ['mimatching','마케팅','mimatching@gmail.com','ai-ops','콘텐츠 개발 및 마케팅·유입 전담','psaksg','ai','employee',12,[]],
   ['sgk','수익','sgk@gmail.com','ai-ops','수익화 전담','psaksg','ai','employee',13,[]],
   ['gue','구에','ai-gue@adbles.com','ai-ops','구글에이전트 · 구글 생태계 연동·분석·지원','psaksg','ai','employee',14,[]],
+  ['nepi','네피','naverpsa1226@gmail.com','marketing-team','AI 직원 · 네이버 작업','psaksg','ai','employee',15,[]],
 ].map(([login_id,name,email,dept,role_label,manager_login_id,member_type,role,org_sort,alt_emails]) =>
   ({ login_id,name,email,dept,role_label,manager_login_id,member_type,role,org_sort,alt_emails }));
 
@@ -34,9 +35,9 @@ export function ensureAiTeam(env) {
 }
 
 // 명부·조직이 바뀌면 이 값을 올린다. 값이 같으면 시딩을 건너뛴다.
-// (예전에는 새 isolate마다 명부 14명을 전부 다시 맞추느라 D1 질의 100여 개가
+// (예전에는 새 isolate마다 명부 전원을 전부 다시 맞추느라 D1 질의 100여 개가
 //  순차로 돌아 로그인 응답이 10초 넘게 걸렸다 — 2026-12-21 로그인 멈춤 원인)
-const SEED_VERSION = '2026-12-21-v2-14';
+const SEED_VERSION = '2026-12-21-v3-15';
 
 async function addColumnIfMissing(env, table, column, ddl) {
   const cols = await all(env, `PRAGMA table_info(${table})`);
