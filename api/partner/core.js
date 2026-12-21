@@ -17,8 +17,8 @@ export const TYPE_LABEL = { sub: '구독형', build: '구축형', diag: 'AI 진�
 // 2026-12-21 확정 가격표(부가세 별도, 연간 결제 15% 할인)와 같게 쓴다. 결제 금액은 web.adbles.com(m.bizhelp) 주문이 정한다.
 export const PRODUCTS = [
   { key: 'homepage', type: 'sub', name: '웹사이트 제작(전체 안내)', desc: '개발비 0원. 기본형 월 29,900원(연간 결제 연 304,980원), 프리미엄 월 79,000원(연 805,800원). 결제까지 온라인으로 끝나요.', url: 'https://web.adbles.com/', online: true },
-  { key: 'landing', type: 'sub', name: '웹사이트 기본형', desc: '원페이지·문의 폼·기본 검색 등록. 월 29,900원, 연간 결제 시 연 304,980원(15% 할인) 온라인 결제.', url: 'https://web.adbles.com/order?plan=landing', online: true },
-  { key: 'premium', type: 'sub', name: '웹사이트 프리미엄', desc: '5~10페이지·게시판·SEO 관리·맞춤 도메인. 월 79,000원, 연간 결제 시 연 805,800원(15% 할인) 온라인 결제.', url: 'https://web.adbles.com/order?plan=pro', online: true },
+  { key: 'landing', type: 'sub', name: '웹사이트 기본형', desc: '원페이지·문의 폼·기본 검색 등록. 월 29,900원, 연간 결제 시 연 304,980원(15% 할인) 온라인 결제.', url: 'https://web.adbles.com/order?plan=pro', online: true },
+  { key: 'premium', type: 'sub', name: '웹사이트 프리미엄', desc: '5~10페이지·게시판·SEO 관리·맞춤 도메인. 월 79,000원, 연간 결제 시 연 805,800원(15% 할인) 온라인 결제.', url: 'https://web.adbles.com/order?plan=premium', online: true },
   { key: 'groupware', type: 'build', name: '맞춤형 ERP·그룹웨어', desc: '초기 2,900,000원부터 + 유지보수 월 100,000원(연간 결제 연 1,020,000원). 상담 신청서로 접수되고 계약하면 실적이 돼요.', url: 'https://web.adbles.com/?plan=gw#contact' },
   { key: 'ads', type: 'build', name: '온라인·SNS 광고대행', desc: '광고 운영 월 300,000원부터(광고비 별도, 연간 결제 연 3,060,000원부터), SNS 운영 월 490,000원부터(연 4,998,000원부터). 상담 뒤 계약해요.', url: 'https://adbles.com/solutions/ads' },
   { key: 'ai_diag', type: 'diag', name: 'AI 업무자동화 진단', desc: '반복 업무 진단·자동화 흐름도·구축 견적. 199,000원 온라인 결제(본 구축 시 차감).', url: 'https://web.adbles.com/order?plan=ai_diag', online: true },
@@ -159,8 +159,8 @@ async function readPendingAmount(env, token) {
   } catch { return null; }
 }
 
-const PLAN_NAMES = { pro: '웹사이트 프리미엄', landing: '웹사이트 기본형', gw: '맞춤형 ERP·그룹웨어', ai_diag: 'AI 업무자동화 진단', ai_poc: 'AI 업무자동화 시범(PoC)', sian_dom: '시안 + 내 도메인 연결', sian_pro: '시안 고급 수정·제작' };
-const PLAN_PRODUCT = { landing: 'landing', pro: 'premium', gw: 'groupware', ai_diag: 'ai_diag', ai_poc: 'automation' };
+const PLAN_NAMES = { pro: '웹사이트 기본형', premium: '웹사이트 프리미엄', landing: '랜딩페이지', gw: '맞춤형 ERP·그룹웨어', ai_diag: 'AI 업무자동화 진단', ai_poc: 'AI 업무자동화 시범(PoC)', sian_dom: '시안 + 내 도메인 연결', sian_pro: '시안 고급 수정·제작' };
+const PLAN_PRODUCT = { landing: 'landing', pro: 'landing', premium: 'premium', gw: 'groupware', ai_diag: 'ai_diag', ai_poc: 'automation' };
 const planProduct = (plan) => PLAN_PRODUCT[plan] || 'homepage';
 
 export async function recordWebOrder(env, b) {
