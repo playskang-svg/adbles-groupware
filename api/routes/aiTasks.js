@@ -4,6 +4,11 @@
 // 인증은 requireMember. 조회·코멘트는 전원, 수정·상태변경은 담당 본인 +
 // 진달래(jindallae)·용가리(psaksg)·관리자만. 생성은 전원(담당 지정 배정 가능).
 // 생성·상태변경·코멘트 저장 시 노션 단방향 동기화를 백그라운드로 건다.
+// 애디-018: 대표 지시(ceo_directives)를 통합 뷰로 합쳐 보여 준다. 원본은
+// ceo_directives 그대로 두고 중복 레코드를 만들지 않으며, 대표 지시 항목
+// (id 'ceo:<uuid>', is_ceo_directive=true, source='ceo')의 수정·코멘트는
+// ceo_directives 로 위임한다. ?filter=ceo 는 대표 지시만, ?ceo_directive_id=
+// 는 기존대로 연결된 ai_tasks 만 돌려준다.
 import { all, first, nowIso, run, uuid } from '../lib/db.js';
 import { fail } from '../lib/http.js';
 import { requireMember } from '../lib/auth.js';
@@ -12,9 +17,39 @@ import {
   AI_TASK_STATUSES, canEditAiTask, ensureAiTasks, getAiTask, myLoginId,
   normalizeAiTaskStatus, queueAiTaskNotionSync, recordAiTaskEvent,
 } from '../lib/aiTasks.js';
+import {
+  TASK_STATUS_TO_CEO, ceoDirectiveAsTask, createCeoDirectiveRow,
+  ensureCeoDirectives, getCeoDirectiveRow, listCeoDirectiveRows,
+  updateCeoDirectiveRow,
+} from './ceoDirectives.js';
 
 const clean = (v, max) => String(v ?? '').trim().slice(0, max);
 const cleanLogin = (v) => clean(v, 60).toLowerCase();
+
+const STATUS_RANK = { '진행중': 0, '막힘': 1, '대기': 2, '보류': 3, '완료': 4 };
+const sortBoardRows = (rows) => rows.sort((a, b) =>
+  (STATUS_RANK[a.status] ?? 4) - (STATUS_RANK[b.status] ?? 4)
+  || Number(!a.due_date) - Number(!b.due_date)
+  || String(a.due_date ?? '').localeCompare(String(b.due_date ?? ''))
+  || String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')));
+
+const presentTask = (t, me, role) => ({
+  ...t,
+  is_ceo_directive: false,
+  is_ceo_linked: !!t.ceo_directive_id,
+  can_edit: canEditAiTask(t, me, role),
+});
+
+// 'ceo:<uuid>' 또는 대표 지시 원본 uuid 면 그 행을, 아니면 null 을 돌려준다.
+async function findCeoDirective(env, idOrTaskNo) {
+  const raw = String(idOrTaskNo ?? '');
+  const id = raw.startsWith('ceo:') ? raw.slice(4) : raw;
+  if (!id) return null;
+  const row = await getCeoDirectiveRow(env, id);
+  return row ?? null;
+}
+const presentCeo = (row, me, role) => ceoDirectiveAsTask(
+  row, canEditAiTask({ owner_login_id: row.assignee_login_id ?? '' }, me, role));
 
 async function presentWithEvents(env, task) {
   const events = await all(env,
@@ -82,63 +117,127 @@ export function register(router) {
     });
 
     // 목록: 기본 내 할 일. ?all=1 전체, ?owner_login_id=adi, ?status=진행중,
-    // ?ceo_directive_id=... 대표님 지시 연결 건, ?q=검색어
+    // ?ceo_directive_id=... 대표님 지시 연결 건(기존 동작 유지), ?q=검색어,
+    // ?filter=ceo 대표 지시만(애디-018). 그 밖에는 ai_tasks 와 대표 지시를
+    // 합쳐 돌려준다(전체면 둘 다 전부, 담당 지정·내 할 일은 그 담당 것만).
     router.add('GET', base, async (ctx) => {
       await ensureAiTasks(ctx.env);
+      await ensureCeoDirectives(ctx.env);
       const { user, role } = await requireMember(ctx);
       const me = await myLoginId(ctx.env, user.id);
-      const where = [];
-      const args = [];
+      const ceoOnly = ctx.query.filter === 'ceo' || ctx.query.source === 'ceo';
+      const linkedOnly = !ceoOnly && !!ctx.query.ceo_directive_id;
       const status = ctx.query.status ? normalizeAiTaskStatus(ctx.query.status) : null;
       if (ctx.query.status && !status) fail(400, '상태 값이 올바르지 않습니다.', 'invalid_status');
-      if (status) { where.push('status=?'); args.push(status); }
-      if (ctx.query.owner_login_id) {
-        where.push('owner_login_id=?'); args.push(cleanLogin(ctx.query.owner_login_id));
-      } else if (ctx.query.all !== '1' && ctx.query.all !== 'true') {
-        where.push('owner_login_id=?'); args.push(me);
+      const ownerFilter = ctx.query.owner_login_id
+        ? cleanLogin(ctx.query.owner_login_id)
+        : (ceoOnly || ctx.query.all === '1' || ctx.query.all === 'true' ? null : me);
+      const q = ctx.query.q ? clean(ctx.query.q, 100).toLowerCase() : '';
+
+      let taskRows = [];
+      if (!ceoOnly) {
+        const where = [];
+        const args = [];
+        if (status) { where.push('status=?'); args.push(status); }
+        if (ownerFilter !== null) { where.push('owner_login_id=?'); args.push(ownerFilter); }
+        if (ctx.query.ceo_directive_id) {
+          where.push('ceo_directive_id=?'); args.push(clean(ctx.query.ceo_directive_id, 100));
+        }
+        if (q) {
+          where.push('(task_no LIKE ? OR title LIKE ? OR owner_label LIKE ?)');
+          const like = `%${clean(ctx.query.q, 100)}%`;
+          args.push(like, like, like);
+        }
+        taskRows = await all(ctx.env,
+          `SELECT * FROM ai_tasks ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+            ORDER BY CASE status WHEN '진행중' THEN 0 WHEN '막힘' THEN 1 WHEN '대기' THEN 2 WHEN '보류' THEN 3 ELSE 4 END,
+                     (due_date IS NULL OR due_date=''), due_date, updated_at DESC
+            LIMIT 500`, ...args);
       }
-      if (ctx.query.ceo_directive_id) {
-        where.push('ceo_directive_id=?'); args.push(clean(ctx.query.ceo_directive_id, 100));
+
+      const ceoRowsAll = await listCeoDirectiveRows(ctx.env);
+      let ceoRows = [];
+      if (!linkedOnly) {
+        ceoRows = ceoRowsAll.filter((r) => {
+          const asTask = ceoDirectiveAsTask(r);
+          if (status && asTask.status !== status) return false;
+          if (ownerFilter !== null && asTask.owner_login_id !== ownerFilter) return false;
+          if (ctx.query.ceo_directive_id && r.id !== clean(ctx.query.ceo_directive_id, 100)) return false;
+          if (q && !`${asTask.task_no} ${asTask.title} ${asTask.owner_label}`.toLowerCase().includes(q)) return false;
+          return true;
+        });
       }
-      if (ctx.query.q) {
-        where.push('(task_no LIKE ? OR title LIKE ? OR owner_label LIKE ?)');
-        const like = `%${clean(ctx.query.q, 100)}%`;
-        args.push(like, like, like);
-      }
+
       const limit = Math.min(Math.max(Number(ctx.query.limit) || 300, 1), 500);
-      const rows = await all(ctx.env,
-        `SELECT * FROM ai_tasks ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-          ORDER BY CASE status WHEN '진행중' THEN 0 WHEN '막힘' THEN 1 WHEN '대기' THEN 2 WHEN '보류' THEN 3 ELSE 4 END,
-                   (due_date IS NULL OR due_date=''), due_date, updated_at DESC
-          LIMIT ?`, ...args, limit);
+      const merged = sortBoardRows([
+        ...taskRows.map((row) => presentTask(row, me, role)),
+        ...ceoRows.map((row) => presentCeo(row, me, role)),
+      ]).slice(0, limit);
+
       const countRows = await all(ctx.env,
         'SELECT status, COUNT(*) AS n FROM ai_tasks GROUP BY status');
+      const taskCounts = Object.fromEntries(
+        AI_TASK_STATUSES.map((s) => [s, countRows.find((c) => c.status === s)?.n ?? 0]));
+      const ceoCounts = Object.fromEntries(AI_TASK_STATUSES.map((s) => [s, 0]));
+      for (const r of ceoRowsAll) {
+        const s = ceoDirectiveAsTask(r).status;
+        if (s in ceoCounts) ceoCounts[s] += 1;
+      }
+      const taskTotal = Object.values(taskCounts).reduce((a, n) => a + n, 0);
       const owners = await all(ctx.env,
         `SELECT owner_login_id, MAX(owner_label) AS owner_label, COUNT(*) AS n
            FROM ai_tasks GROUP BY owner_login_id ORDER BY n DESC`);
+      const ownerById = new Map(owners.map((o) => [o.owner_login_id, { ...o }]));
+      for (const r of ceoRowsAll) {
+        const id = r.assignee_login_id ?? '';
+        const cur = ownerById.get(id) ?? { owner_login_id: id, owner_label: id, n: 0 };
+        cur.n += 1;
+        if (!cur.owner_label) cur.owner_label = id;
+        ownerById.set(id, cur);
+      }
       return {
-        tasks: rows.map((t) => ({ ...t, can_edit: canEditAiTask(t, me, role) })),
+        tasks: merged,
         counts: Object.fromEntries(
-          AI_TASK_STATUSES.map((s) => [s, countRows.find((c) => c.status === s)?.n ?? 0])),
-        owners,
+          AI_TASK_STATUSES.map((s) => [s, taskCounts[s] + ceoCounts[s]])),
+        task_counts: taskCounts,
+        ceo_counts: ceoCounts,
+        total: taskTotal + ceoRowsAll.length,
+        task_total: taskTotal,
+        ceo_total: ceoRowsAll.length,
+        owners: [...ownerById.values()].sort((a, b) => b.n - a.n),
         me,
       };
     });
 
     // 단건: id(uuid) 또는 task_no(예: 애디-015) 모두 받는다. 코멘트 이력 포함.
+    // 대표 지시는 'ceo:<uuid>'(원본 uuid 도 허용)로 받아 같은 모양으로 돌려준다.
     router.add('GET', `${base}/:id`, async (ctx) => {
       await ensureAiTasks(ctx.env);
       const { user, role } = await requireMember(ctx);
-      const task = await getAiTask(ctx.env, ctx.params.id);
-      if (!task) fail(404, '작업을 찾을 수 없습니다.', 'task_not_found');
       const me = await myLoginId(ctx.env, user.id);
-      return { ...(await presentWithEvents(ctx.env, task)), can_edit: canEditAiTask(task, me, role) };
+      if (String(ctx.params.id).startsWith('ceo:')) {
+        const row = await findCeoDirective(ctx.env, ctx.params.id);
+        if (!row) fail(404, '대표 지시를 찾을 수 없습니다.', 'task_not_found');
+        return presentCeo(row, me, role);
+      }
+      const task = await getAiTask(ctx.env, ctx.params.id);
+      if (!task) {
+        const row = await findCeoDirective(ctx.env, ctx.params.id);
+        if (row) return presentCeo(row, me, role);
+        fail(404, '작업을 찾을 수 없습니다.', 'task_not_found');
+      }
+      return {
+        ...(await presentWithEvents(ctx.env, task)),
+        is_ceo_directive: false,
+        is_ceo_linked: !!task.ceo_directive_id,
+        can_edit: canEditAiTask(task, me, role),
+      };
     });
 
     // 생성: title 필수. task_no 생략 시 자동 발급, 중복이면 409.
     router.add('POST', base, async (ctx) => {
       await ensureAiTasks(ctx.env);
-      const { user } = await requireMember(ctx);
+      const { user, role } = await requireMember(ctx);
       const me = await myLoginId(ctx.env, user.id);
       const body = await ctx.body();
       const title = clean(body.title, 300);
@@ -149,6 +248,20 @@ export function register(router) {
       const owner = body.owner_login_id === undefined ? me : cleanLogin(body.owner_login_id);
       if (owner && !/^[a-z0-9_.-]+$/.test(owner)) {
         fail(400, '담당 아이디 형식이 올바르지 않습니다.', 'invalid_owner');
+      }
+      // 대표 지시로 등록하면 ceo_directives 원본에 넣는다(보드 통합 뷰에 바로 뜬다).
+      if (body.source === 'ceo' || body.is_ceo_directive === true) {
+        if (status === '보류') fail(400, '대표 지시는 보류 상태를 쓰지 않습니다.', 'invalid_status');
+        const row = await createCeoDirectiveRow(ctx.env, {
+          title,
+          body: clean(body.description ?? body.body, 20000),
+          status: TASK_STATUS_TO_CEO[status],
+          assignee_login_id: owner,
+          result_url: clean(body.result_url, 1000),
+          note: clean(body.comment ?? body.note, 5000),
+          due_at: clean(body.due_date ?? body.due_at, 60) || null,
+        }, me || user.id);
+        return presentCeo(row, me, role);
       }
       let taskNo = clean(body.task_no, 60);
       if (taskNo) {
@@ -178,10 +291,51 @@ export function register(router) {
     });
 
     // 수정·상태변경: 담당 본인 + 진달래·용가리·관리자만.
+    // 대표 지시 항목은 ceo_directives 원본으로 위임한다(기존 ceo PATCH 계약은 그대로).
     router.add('PATCH', `${base}/:id`, async (ctx) => {
       await ensureAiTasks(ctx.env);
       const { user, role } = await requireMember(ctx);
       const me = await myLoginId(ctx.env, user.id);
+      if (String(ctx.params.id).startsWith('ceo:')) {
+        const row = await findCeoDirective(ctx.env, ctx.params.id);
+        if (!row) fail(404, '대표 지시를 찾을 수 없습니다.', 'task_not_found');
+        if (!canEditAiTask({ owner_login_id: row.assignee_login_id ?? '' }, me, role)) {
+          fail(403, '담당 본인과 진달래·용가리·관리자만 수정할 수 있습니다.', 'forbidden');
+        }
+        const body = await ctx.body();
+        const fields = {};
+        if (body.status !== undefined) {
+          const status = normalizeAiTaskStatus(body.status);
+          if (!status || status === '보류') fail(400, '상태 값이 올바르지 않습니다.', 'invalid_status');
+          fields.status = TASK_STATUS_TO_CEO[status];
+        }
+        if (body.title !== undefined) {
+          const title = clean(body.title, 300);
+          if (!title) fail(400, '작업명이 필요합니다.', 'title_required');
+          fields.title = title;
+        }
+        if (body.description !== undefined) fields.body = clean(body.description, 20000);
+        if (body.body !== undefined) fields.body = clean(body.body, 20000);
+        if (body.owner_login_id !== undefined) {
+          const owner = cleanLogin(body.owner_login_id);
+          if (owner && !/^[a-z0-9_.-]+$/.test(owner)) {
+            fail(400, '담당 아이디 형식이 올바르지 않습니다.', 'invalid_owner');
+          }
+          fields.assignee_login_id = owner;
+        }
+        if (body.assignee_login_id !== undefined) fields.assignee_login_id = cleanLogin(body.assignee_login_id);
+        if (body.due_date !== undefined) fields.due_at = clean(body.due_date, 60) || null;
+        if (body.due_at !== undefined) fields.due_at = clean(body.due_at, 60) || null;
+        if (body.result_url !== undefined) fields.result_url = clean(body.result_url, 1000);
+        // 막힌 점·코멘트는 대표 지시의 note 칸으로 간다. 빈 막힌 점으로 기존 note 를 지우지 않는다.
+        if (body.comment !== undefined && clean(body.comment, 20000)) fields.note = clean(body.comment, 5000);
+        if (body.note !== undefined) fields.note = clean(body.note, 5000);
+        if (body.blocked_reason !== undefined && clean(body.blocked_reason, 5000)) {
+          fields.note = clean(body.blocked_reason, 5000);
+        }
+        const updated = await updateCeoDirectiveRow(ctx.env, row.id, fields);
+        return presentCeo(updated, me, role);
+      }
       const task = await getAiTask(ctx.env, ctx.params.id);
       if (!task) fail(404, '작업을 찾을 수 없습니다.', 'task_not_found');
       if (!canEditAiTask(task, me, role)) {
@@ -239,8 +393,20 @@ export function register(router) {
     // 코멘트 추가: 전원 가능(작성자 기록). 최근 코멘트 칸도 함께 갱신한다.
     router.add('POST', `${base}/:id/comments`, async (ctx) => {
       await ensureAiTasks(ctx.env);
-      const { user } = await requireMember(ctx);
+      const { user, role } = await requireMember(ctx);
       const me = await myLoginId(ctx.env, user.id);
+      if (String(ctx.params.id).startsWith('ceo:')) {
+        const row = await findCeoDirective(ctx.env, ctx.params.id);
+        if (!row) fail(404, '대표 지시를 찾을 수 없습니다.', 'task_not_found');
+        const body = await ctx.body();
+        const text = clean(body.body ?? body.comment, 20000);
+        if (!text) fail(400, '코멘트 내용이 필요합니다.', 'comment_required');
+        const stamp = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Seoul' }).slice(0, 16);
+        const line = `[${stamp} ${me || 'member'}] ${text}`;
+        const note = row.note ? `${row.note}\n${line}` : line;
+        const updated = await updateCeoDirectiveRow(ctx.env, row.id, { note });
+        return presentCeo(updated, me, role);
+      }
       const task = await getAiTask(ctx.env, ctx.params.id);
       if (!task) fail(404, '작업을 찾을 수 없습니다.', 'task_not_found');
       const body = await ctx.body();

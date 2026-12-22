@@ -20,6 +20,9 @@
   "migrations": [ { "tag": "v1-presence-hub", "new_sqlite_classes": ["PresenceHub"] } ],
   // partner.adbles.com: 파트너 포털(api/partner/portal.js). 비밀값 PARTNER_HOOK_KEY(web.adbles.com 프록시와 같은 값).
   "routes": [ { "pattern": "gw.adbles.com", "custom_domain": true }, { "pattern": "partner.adbles.com", "custom_domain": true } ],
+  "vars": {
+    "NOTION_TASKS_DATA_SOURCE_ID": "43e8b83c-8fff-811d-9590-000bb24678a2"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
