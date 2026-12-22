@@ -21,7 +21,9 @@ function withHeaders(response, pathname) {
   h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   // 사내 시스템이라 검색에 노출하지 않는다.
   h.set('X-Robots-Tag', 'noindex, nofollow');
-  if (pathname.startsWith('/assets/')) h.set('Cache-Control', 'public, max-age=31536000, immutable');
+  if (pathname.startsWith('/assets/') || pathname.startsWith('/groupware/assets/')) {
+    h.set('Cache-Control', 'public, max-age=31536000, immutable');
+  }
   return res;
 }
 

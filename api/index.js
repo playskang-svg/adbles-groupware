@@ -55,14 +55,18 @@ export async function handleApi(request, env, execCtx) {
   };
 
   try {
-    await ensureAiTeam(env).catch((e) => console.error('ai team ensure', e?.message));
-    await ensureIdeaBoard(env).catch((e) => console.error('idea board ensure', e?.message));
+    await Promise.all([
+      ensureAiTeam(env).catch((e) => console.error('ai team ensure', e?.message)),
+      ensureIdeaBoard(env).catch((e) => console.error('idea board ensure', e?.message)),
+    ]);
     const res = await found.handler(ctx);
     const finalRes = res instanceof Response ? res : json({ data: res ?? null });
     if (finalRes.status >= 200 && finalRes.status < 300) {
-      // 활동 로그를 응답 전에 저장한다. waitUntil로 미루면 직후 활동 로그를 조회할 때
-      // 방금 한 행동이 아직 안 보여 '기록이 안 잡힌다'고 느끼게 된다. 실패해도 응답은 막지 않는다.
-      await recordApiActivity(ctx, parsedBody).catch(() => {});
+      // 쓰기 요청은 직후 활동 로그 조회에 바로 보이도록 응답 전에 저장한다.
+      // 단순 읽기(GET /api/gw/ai/*)는 waitUntil 로 백그라운드 기록해 응답 지연을 줄인다.
+      const actJob = recordApiActivity(ctx, parsedBody).catch(() => {});
+      if (request.method.toUpperCase() === 'GET' && execCtx?.waitUntil) execCtx.waitUntil(actJob);
+      else await actJob;
     }
     return finalRes;
   } catch (e) {

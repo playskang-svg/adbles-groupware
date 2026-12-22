@@ -62,12 +62,15 @@ async function ownerDisplayName(env, loginId) {
 }
 
 async function presentWithEvents(env, task) {
-  const events = await all(env,
-    'SELECT id,actor_login_id,kind,body,created_at FROM ai_task_events WHERE task_id=? ORDER BY created_at ASC, rowid ASC LIMIT 500',
-    task.id);
+  const [events, displayName] = await Promise.all([
+    all(env,
+      'SELECT id,actor_login_id,kind,body,created_at FROM ai_task_events WHERE task_id=? ORDER BY created_at ASC, rowid ASC LIMIT 500',
+      task.id),
+    ownerDisplayName(env, task.owner_login_id),
+  ]);
   // 담당자 표시는 저장된 owner_label보다 프로필 최신 표시명을 우선한다(애디-019 후속).
   // 기존 owner_label과 API 계약은 유지하고 owner_display_name만 추가한다.
-  return { ...task, owner_display_name: await ownerDisplayName(env, task.owner_login_id), events };
+  return { ...task, owner_display_name: displayName, events };
 }
 
 // 접속자 목록용 짧은 작업 제목(애디-022): 대괄호 접두·괄호 부연을 떼고 24자로 줄인다.
@@ -85,28 +88,29 @@ export function register(router) {
   for (const base of bases) {
     // 접속자별 현재 작업 현황(대시보드 위젯). :id 보다 먼저 등록한다.
     router.add('GET', `${base}/presence-summary`, async (ctx) => {
-      await ensureAiTasks(ctx.env);
-      await requireMember(ctx);
-      const profiles = await all(ctx.env,
-        `SELECT p.login_id,
-                COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),p.name,'') AS display_name,
-                p.role_label, p.company_email, p.last_seen_at, p.org_sort,
-                d.name AS department_name, d.sort_order AS department_sort
-           FROM profiles p
-           LEFT JOIN departments d ON d.id=p.department_id
-          WHERE p.member_type='ai' AND p.membership_status='approved'
-            AND p.employment_status<>'resigned' AND p.login_id<>''
-          ORDER BY COALESCE(d.sort_order,999), p.org_sort, p.login_id`);
-      const running = await all(ctx.env,
-        `SELECT owner_login_id, task_no, title, updated_at FROM ai_tasks
-          WHERE status='진행중' AND owner_login_id<>''
-          ORDER BY updated_at DESC`);
-      const counts = await all(ctx.env,
-        `SELECT owner_login_id, status, COUNT(*) AS n FROM ai_tasks
-          WHERE owner_login_id<>'' GROUP BY owner_login_id, status`);
-      const lastEvents = await all(ctx.env,
-        `SELECT actor_login_id, MAX(created_at) AS at FROM ai_task_events
-          WHERE actor_login_id<>'' GROUP BY actor_login_id`);
+      await Promise.all([ensureAiTasks(ctx.env), requireMember(ctx)]);
+      const [profiles, running, counts, lastEvents] = await Promise.all([
+        all(ctx.env,
+          `SELECT p.login_id,
+                  COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),p.name,'') AS display_name,
+                  p.role_label, p.company_email, p.last_seen_at, p.org_sort,
+                  d.name AS department_name, d.sort_order AS department_sort
+             FROM profiles p
+             LEFT JOIN departments d ON d.id=p.department_id
+            WHERE p.member_type='ai' AND p.membership_status='approved'
+              AND p.employment_status<>'resigned' AND p.login_id<>''
+            ORDER BY COALESCE(d.sort_order,999), p.org_sort, p.login_id`),
+        all(ctx.env,
+          `SELECT owner_login_id, task_no, title, updated_at FROM ai_tasks
+            WHERE status='진행중' AND owner_login_id<>''
+            ORDER BY updated_at DESC`),
+        all(ctx.env,
+          `SELECT owner_login_id, status, COUNT(*) AS n FROM ai_tasks
+            WHERE owner_login_id<>'' GROUP BY owner_login_id, status`),
+        all(ctx.env,
+          `SELECT actor_login_id, MAX(created_at) AS at FROM ai_task_events
+            WHERE actor_login_id<>'' GROUP BY actor_login_id`),
+      ]);
       const now = Date.now();
       const currentByOwner = new Map();
       for (const t of running) {
@@ -158,9 +162,11 @@ export function register(router) {
     // ?filter=ceo 대표 지시만(애디-018). 그 밖에는 ai_tasks 와 대표 지시를
     // 합쳐 돌려준다(전체면 둘 다 전부, 담당 지정·내 할 일은 그 담당 것만).
     router.add('GET', base, async (ctx) => {
-      await ensureAiTasks(ctx.env);
-      await ensureCeoDirectives(ctx.env);
-      const { user, role } = await requireMember(ctx);
+      const [, , { user, role }] = await Promise.all([
+        ensureAiTasks(ctx.env),
+        ensureCeoDirectives(ctx.env),
+        requireMember(ctx),
+      ]);
       const me = await myLoginId(ctx.env, user.id);
       const ceoOnly = ctx.query.filter === 'ceo' || ctx.query.source === 'ceo';
       const linkedOnly = !ceoOnly && !!ctx.query.ceo_directive_id;
@@ -171,8 +177,8 @@ export function register(router) {
         : (ceoOnly || ctx.query.all === '1' || ctx.query.all === 'true' ? null : me);
       const q = ctx.query.q ? clean(ctx.query.q, 100).toLowerCase() : '';
 
-      let taskRows = [];
-      if (!ceoOnly) {
+      const taskQuery = (() => {
+        if (ceoOnly) return Promise.resolve([]);
         const where = [];
         const args = [];
         if (status) { where.push('t.status=?'); args.push(status); }
@@ -185,7 +191,7 @@ export function register(router) {
           const like = `%${clean(ctx.query.q, 100)}%`;
           args.push(like, like, like, like, like, like);
         }
-        taskRows = await all(ctx.env,
+        return all(ctx.env,
           `SELECT t.*, ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name
              FROM ai_tasks t
              LEFT JOIN profiles p ON lower(p.login_id)=lower(t.owner_login_id)
@@ -193,13 +199,23 @@ export function register(router) {
             ORDER BY CASE t.status WHEN '진행중' THEN 0 WHEN '막힘' THEN 1 WHEN '대기' THEN 2 WHEN '보류' THEN 3 ELSE 4 END,
                      (t.due_date IS NULL OR t.due_date=''), t.due_date, t.updated_at DESC
             LIMIT 500`, ...args);
-      }
+      })();
 
-      const profileRows = await all(ctx.env,
-        `SELECT p.login_id, ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name
-           FROM profiles p WHERE p.login_id IS NOT NULL AND p.login_id<>''`);
+      const [taskRows, profileRows, ceoRowsAll, countRows, owners] = await Promise.all([
+        taskQuery,
+        all(ctx.env,
+          `SELECT p.login_id, ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name
+             FROM profiles p WHERE p.login_id IS NOT NULL AND p.login_id<>''`),
+        listCeoDirectiveRows(ctx.env),
+        all(ctx.env, 'SELECT status, COUNT(*) AS n FROM ai_tasks GROUP BY status'),
+        all(ctx.env,
+          `SELECT t.owner_login_id, MAX(t.owner_label) AS owner_label,
+                  ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name, COUNT(*) AS n
+             FROM ai_tasks t
+             LEFT JOIN profiles p ON lower(p.login_id)=lower(t.owner_login_id)
+            GROUP BY t.owner_login_id, owner_display_name ORDER BY n DESC`),
+      ]);
       const displayByLogin = new Map(profileRows.map((p) => [String(p.login_id).toLowerCase(), p.owner_display_name || null]));
-      const ceoRowsAll = await listCeoDirectiveRows(ctx.env);
       let ceoRows = [];
       if (!linkedOnly) {
         ceoRows = ceoRowsAll.filter((r) => {
@@ -221,8 +237,6 @@ export function register(router) {
         })),
       ]).slice(0, limit);
 
-      const countRows = await all(ctx.env,
-        'SELECT status, COUNT(*) AS n FROM ai_tasks GROUP BY status');
       const taskCounts = Object.fromEntries(
         AI_TASK_STATUSES.map((s) => [s, countRows.find((c) => c.status === s)?.n ?? 0]));
       const ceoCounts = Object.fromEntries(AI_TASK_STATUSES.map((s) => [s, 0]));
@@ -231,12 +245,6 @@ export function register(router) {
         if (s in ceoCounts) ceoCounts[s] += 1;
       }
       const taskTotal = Object.values(taskCounts).reduce((a, n) => a + n, 0);
-      const owners = await all(ctx.env,
-        `SELECT t.owner_login_id, MAX(t.owner_label) AS owner_label,
-                ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name, COUNT(*) AS n
-           FROM ai_tasks t
-           LEFT JOIN profiles p ON lower(p.login_id)=lower(t.owner_login_id)
-          GROUP BY t.owner_login_id, owner_display_name ORDER BY n DESC`);
       const ownerById = new Map(owners.map((o) => [o.owner_login_id, { ...o }]));
       for (const r of ceoRowsAll) {
         const id = r.assignee_login_id ?? '';

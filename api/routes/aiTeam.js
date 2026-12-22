@@ -9,6 +9,18 @@ import { touchPresenceRow } from '../do/presence-db.js';
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 
+async function profileById(env, userId) {
+  return first(env,
+    `SELECT p.id, p.login_id, p.member_type, p.role_label, p.company_email,
+            COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),p.name) AS display_name,
+            d.name AS department_name, mp.login_id AS manager_login_id,
+            COALESCE(NULLIF(mp.preferred_name,''),NULLIF(mp.full_name,''),mp.name) AS manager_name
+       FROM profiles p LEFT JOIN departments d ON d.id=p.department_id
+       LEFT JOIN profiles mp ON mp.id=p.manager_id
+      WHERE p.id=? AND p.membership_status='approved' AND p.employment_status<>'resigned'`,
+    userId);
+}
+
 async function profileByLogin(env, loginId) {
   return first(env,
     `SELECT p.id, p.login_id, p.member_type, p.role_label, p.company_email,
@@ -208,10 +220,8 @@ export function register(router) {
   });
 
   router.add('GET', '/api/gw/ai/me', async (ctx) => {
-    await ensureAiTeam(ctx.env);
     const { user, role } = await requireMember(ctx);
-    const p = await first(ctx.env, 'SELECT login_id FROM profiles WHERE id=?', user.id);
-    return { ...(await profileByLogin(ctx.env, p?.login_id)), role };
+    return { ...(await profileById(ctx.env, user.id)), role };
   });
 
   router.add('GET', '/api/gw/ai/org', async (ctx) => {
