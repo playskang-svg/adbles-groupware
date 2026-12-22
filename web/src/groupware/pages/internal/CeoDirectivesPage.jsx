@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { ceoDirectiveService } from '../../services/ceoDirectiveService.js';
 
@@ -69,6 +70,7 @@ export default function CeoDirectivesPage() {
           <p>대표님이 직접 지시한 일만 모아 진행 상태를 확인합니다.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link to="/tasks">작업 보드에서 보기</Link>
           <a href={BOARD_SHEET_URL} target="_blank" rel="noopener noreferrer">📋 보드 작업 공유표</a>
           <a href={BOARD_DRIVE_URL} target="_blank" rel="noopener noreferrer">📁 보드 공유 드라이브</a>
         </div>
@@ -116,6 +118,7 @@ export default function CeoDirectivesPage() {
               {d.result_url && (
                 <p><a href={d.result_url} target="_blank" rel="noopener noreferrer">결과 보기</a></p>
               )}
+              <p><Link to={`/tasks?ceo_directive_id=${encodeURIComponent(d.id)}`}>작업 보드 연결 작업 보기</Link></p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <select value={d.status} disabled={busy} aria-label="상태"
                   onChange={(e) => patch(d.id, { status: e.target.value })}>
