@@ -8,7 +8,7 @@ export const AI_ROSTER = [
   ['kangseokgi','강석기','kangseokgi@adbles.com','executive','CEO · 개발본부 전무이사(겸직)',null,'human','super_admin',1,['sk@adbles.com']],
   ['choihakgyu','최학규','choihakgyu@adbles.com','executive','상무이사 · 관리자','kangseokgi','human','admin',2,['hk@adbles.com']],
   ['psaksg','용가리','psaksg@gmail.com','ai-ops','AI운영 총괄','choihakgyu','ai','team_lead',3,[]],
-  ['jindallae','진달래','jindallae@adbles.com','ai-ops','대표님 비서 · 전달/기록','psaksg','ai','employee',4,[]],
+  ['jindallae','진달래','jindallae@adbles.com','ai-ops','대표님 비서 · 전달/기록','psaksg','ai','super_admin',4,[]],
   ['play','플레이','play@adbles.com','marketing-team','AI 직원 · 마케팅','psaksg','ai','employee',5,[]],
   ['adi','애디','adi@adbles.com','dev-hq','AI 직원 · 개발','psaksg','ai','employee',6,[]],
   ['site','사이트','site@adbles.com','dev-hq','AI 직원 · 사이트','psaksg','ai','employee',7,[]],
@@ -38,7 +38,7 @@ export function ensureAiTeam(env) {
 // 명부·조직이 바뀌면 이 값을 올린다. 값이 같으면 시딩을 건너뛴다.
 // (예전에는 새 isolate마다 명부 전원을 전부 다시 맞추느라 D1 질의 100여 개가
 //  순차로 돌아 로그인 응답이 10초 넘게 걸렸다 — 2026-12-21 로그인 멈춤 원인)
-const SEED_VERSION = '2026-12-22-v5-16-antiko';
+const SEED_VERSION = '2026-12-22-v6-jindallae-super-admin';
 
 async function addColumnIfMissing(env, table, column, ddl) {
   const cols = await all(env, `PRAGMA table_info(${table})`);
@@ -49,16 +49,9 @@ async function doEnsure(env) {
   await run(env, 'CREATE TABLE IF NOT EXISTS ai_team_meta (key TEXT PRIMARY KEY, value TEXT)');
   const marker = await first(env, "SELECT value FROM ai_team_meta WHERE key='seed_version'");
   if (marker?.value === SEED_VERSION) return null;
-  if (!marker) {
-    // 표시가 생기기 전에 이미 시딩된 운영 DB는 명부 인원만 확인하고 표시를 남긴다.
-    try {
-      const c = await first(env, 'SELECT COUNT(*) AS c FROM profiles WHERE login_id IS NOT NULL');
-      if ((c?.c ?? 0) >= AI_ROSTER.length) {
-        await run(env, "INSERT OR IGNORE INTO ai_team_meta (key,value) VALUES ('seed_version',?)", SEED_VERSION);
-        return null;
-      }
-    } catch { /* login_id 열이 아직 없으면 아래 전체 시딩으로 간다 */ }
-  }
+  // 표시가 없거나 옛 버전이면 전체 시딩을 다시 돌린다. 명부 역할 변경(예: 진달래
+  // super_admin 부여, 2026-12-22 대표 승인)이 기존 계정에도 반영돼야 하기 때문이다.
+  // 시딩은 멱등이라 이미 있는 계정·데이터는 지우지 않고 역할 배정만 다시 맞춘다.
   await run(env, `CREATE TABLE IF NOT EXISTS api_tokens (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name TEXT NOT NULL DEFAULT 'AI API 토큰', token_hash TEXT NOT NULL UNIQUE,
@@ -132,7 +125,7 @@ async function doEnsure(env) {
         m.member_type, m.login_id, m.role_label, m.org_sort, now, user.id);
     }
   }
-  // 상위 보고자 + 역할 (최학규 관리자 유지, 강석기 최고 관리자)
+  // 상위 보고자 + 역할 (강석기·진달래 최고 관리자, 최학규 관리자 유지)
   const writes = [];
   for (const m of AI_ROSTER) {
     writes.push(stmt(env, 'UPDATE profiles SET manager_id=? WHERE id=?',
