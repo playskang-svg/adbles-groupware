@@ -20,6 +20,7 @@ import { register as registerAiTeam } from './routes/aiTeam.js';
 import { register as registerWorkOrders } from './routes/workOrders.js';
 import { register as registerCeoDirectives } from './routes/ceoDirectives.js';
 import { ensureAiTeam } from './lib/aiTeam.js';
+import { ensureIdeaBoard } from './lib/ideaBoard.js';
 
 const router = createRouter();
 [registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm, registerActivity, registerAiTeam, registerWorkOrders, registerCeoDirectives]
@@ -54,6 +55,7 @@ export async function handleApi(request, env, execCtx) {
 
   try {
     await ensureAiTeam(env).catch((e) => console.error('ai team ensure', e?.message));
+    await ensureIdeaBoard(env).catch((e) => console.error('idea board ensure', e?.message));
     const res = await found.handler(ctx);
     const finalRes = res instanceof Response ? res : json({ data: res ?? null });
     if (finalRes.status >= 200 && finalRes.status < 300) {
