@@ -70,14 +70,16 @@ async function myWidgets(ctx) {
   const m = await memberOrNull(ctx);
   if (!m) return [];
   const env = ctx.env;
-  const who = await whoIs(env, m.user, m.role);
-  const widgets = await all(env,
-    `SELECT w.*, p.custom_order AS pref_order, p.is_hidden AS pref_hidden
-       FROM dashboard_widgets w
-       LEFT JOIN user_dashboard_preferences p ON p.widget_id = w.id AND p.user_id = ?
-      WHERE w.is_active = 1 AND w.archived_at IS NULL`, m.user.id);
+  const [who, widgets, assignments] = await Promise.all([
+    whoIs(env, m.user, m.role),
+    all(env,
+      `SELECT w.*, p.custom_order AS pref_order, p.is_hidden AS pref_hidden
+         FROM dashboard_widgets w
+         LEFT JOIN user_dashboard_preferences p ON p.widget_id = w.id AND p.user_id = ?
+        WHERE w.is_active = 1 AND w.archived_at IS NULL`, m.user.id),
+    all(env, 'SELECT widget_id, target_type, target_id, effect FROM dashboard_widget_assignments'),
+  ]);
   if (!widgets.length) return [];
-  const assignments = await all(env, 'SELECT widget_id, target_type, target_id, effect FROM dashboard_widget_assignments');
   const byWidget = new Map();
   for (const a of assignments) { if (!byWidget.has(a.widget_id)) byWidget.set(a.widget_id, []); byWidget.get(a.widget_id).push(a); }
   const mine = widgets.filter((w) => isAssigned(byWidget.get(w.id) ?? [], who));

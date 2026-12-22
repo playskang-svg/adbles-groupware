@@ -63,6 +63,7 @@ async function doEnsure(env) {
     created_at TEXT NOT NULL
   )`);
   await run(env, 'CREATE INDEX IF NOT EXISTS idx_ai_task_events_task ON ai_task_events(task_id, created_at)');
+  await run(env, 'CREATE INDEX IF NOT EXISTS idx_ai_task_events_actor ON ai_task_events(actor_login_id, created_at)');
   await seedSheetTasks(env);
 }
 

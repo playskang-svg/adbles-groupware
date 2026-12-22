@@ -83,7 +83,9 @@ async function touchAiApiPresence(ctx, userId) {
   try { pathname = ctx.url?.pathname || new URL(ctx.request.url).pathname; } catch { return false; }
   if (!pathname.startsWith('/api/gw/ai/')) return false;
   if (pathname !== '/api/gw/ai/presence' && pathname !== '/api/gw/ai/auth/token') {
-    await touchPresenceRow(ctx.env, userId, 'ai-api').catch(() => {});
+    const job = touchPresenceRow(ctx.env, userId, 'ai-api').catch(() => {});
+    if (ctx.execCtx?.waitUntil) ctx.execCtx.waitUntil(job);
+    else await job;
   }
   return true;
 }
@@ -145,10 +147,18 @@ export async function getEffectiveRole(env, userId) {
 const RANK = { super_admin: 10, admin: 20, department_head: 30, team_lead: 40, employee: 50 };
 export const roleAtLeast = (role, min) => role != null && RANK[role] <= RANK[min];
 
+async function cachedEffectiveRole(ctx, userId) {
+  if (ctx._effectiveRole !== undefined && ctx._effectiveRoleUserId === userId) return ctx._effectiveRole;
+  const role = await getEffectiveRole(ctx.env, userId);
+  ctx._effectiveRole = role;
+  ctx._effectiveRoleUserId = userId;
+  return role;
+}
+
 // requireRole(ctx, 'admin') → admin 이상만 통과. 통과하면 {user, role} 반환.
 export async function requireRole(ctx, minRole) {
   const user = await requireUser(ctx);
-  const role = await getEffectiveRole(ctx.env, user.id);
+  const role = await cachedEffectiveRole(ctx, user.id);
   if (!roleAtLeast(role, minRole)) fail(403, '권한이 없습니다.', 'forbidden');
   return { user, role };
 }
@@ -156,7 +166,7 @@ export async function requireRole(ctx, minRole) {
 // 승인된 직원이면 통과(역할 무관).
 export async function requireMember(ctx) {
   const user = await requireUser(ctx);
-  const role = await getEffectiveRole(ctx.env, user.id);
+  const role = await cachedEffectiveRole(ctx, user.id);
   if (!role) fail(403, '승인된 직원만 사용할 수 있습니다.', 'forbidden');
   return { user, role };
 }
