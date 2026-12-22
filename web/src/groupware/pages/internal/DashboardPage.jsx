@@ -86,9 +86,10 @@ function AiTaskPresencePanel() {
       <span aria-hidden="true">{m.online ? '🟢' : '⚪'}</span>
       <strong>{m.display_name}</strong>
       <span style={{ color: '#5b6d74', fontSize: 12 }}>{m.login_id}</span>
+      {m.email ? <span style={{ color: '#5b6d74', fontSize: 12 }}>{m.email}</span> : null}
       {m.current_task ? (
-        <span>
-          <Link to="/tasks">{m.current_task.task_no}</Link> {m.current_task.title}
+        <span title={m.current_task.title} style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <Link to="/tasks">{m.current_task.task_no}</Link> {m.current_task.short_title || m.current_task.title}
         </span>
       ) : <span style={{ color: '#5b6d74' }}>진행중 작업 없음</span>}
       <span style={{ marginLeft: 'auto', color: '#5b6d74', fontSize: 12 }}>
