@@ -70,6 +70,16 @@ async function presentWithEvents(env, task) {
   return { ...task, owner_display_name: await ownerDisplayName(env, task.owner_login_id), events };
 }
 
+// 접속자 목록용 짧은 작업 제목(애디-022): 대괄호 접두·괄호 부연을 떼고 24자로 줄인다.
+export function shortenTaskTitle(title) {
+  let t = String(title ?? '').trim();
+  t = t.replace(/^\[[^\]]*\]\s*/g, '');
+  t = t.split(/[(（\[]/)[0].trim();
+  t = t.split(/\s*[·:：|]\s*/)[0].trim() || t;
+  if (t.length > 24) t = `${t.slice(0, 24).trim()}…`;
+  return t;
+}
+
 export function register(router) {
   const bases = ['/api/gw/ai/tasks', '/api/gw/tasks'];
   for (const base of bases) {
@@ -80,7 +90,7 @@ export function register(router) {
       const profiles = await all(ctx.env,
         `SELECT p.login_id,
                 COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),p.name,'') AS display_name,
-                p.role_label, p.last_seen_at, p.org_sort
+                p.role_label, p.company_email, p.last_seen_at, p.org_sort
            FROM profiles p
           WHERE p.member_type='ai' AND p.membership_status='approved'
             AND p.employment_status<>'resigned' AND p.login_id<>''
@@ -114,11 +124,12 @@ export function register(router) {
           login_id: p.login_id,
           display_name: p.display_name || p.login_id,
           role_label: p.role_label ?? '',
+          email: p.company_email ?? '',
           online: !!p.last_seen_at && now - Date.parse(p.last_seen_at) < AI_ONLINE_WINDOW_MS,
           last_seen_at: p.last_seen_at ?? null,
           last_activity_at: lastActivity,
           current_task: current
-            ? { task_no: current.task_no, title: current.title, updated_at: current.updated_at }
+            ? { task_no: current.task_no, title: current.title, short_title: shortenTaskTitle(current.title), updated_at: current.updated_at }
             : null,
           counts: Object.fromEntries(
             AI_TASK_STATUSES.map((s) => [s, countsByOwner.get(p.login_id)?.[s] ?? 0])),
