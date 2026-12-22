@@ -52,7 +52,7 @@ export const BOARD_TYPES = {
 const LEGACY_LABELS = {
   general: '일반 게시판',
   notice: '공지 게시판',
-  files: '자료 게시판',
+  files: '업무 게시판',
   anonymous: '익명 게시판',
   qna: 'Q&A 게시판',
   project: '프로젝트 게시판',
