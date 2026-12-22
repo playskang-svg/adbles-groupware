@@ -16,7 +16,7 @@ const STATUS_COLOR = {
 const fmt = (iso) => (iso
   ? new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   : '-');
-const ownerText = (t) => t.owner_label || t.owner_login_id || '미배정';
+const ownerText = (t) => t.owner_display_name || t.owner_label || t.owner_login_id || '미배정';
 
 const isCeo = (t) => t.is_ceo_directive === true || t.source === 'ceo';
 const isCeoRelated = (t) => isCeo(t) || !!t.ceo_directive_id;
@@ -179,7 +179,7 @@ export default function AiTasksPage() {
           <option value="">담당 전체</option>
           {owners.map((o) => (
             <option key={o.owner_login_id || '__unassigned__'} value={o.owner_login_id || '__unassigned__'}>
-              {o.owner_label || o.owner_login_id || '미배정'} ({o.n})
+              {o.owner_display_name || o.owner_label || o.owner_login_id || '미배정'} ({o.n})
             </option>
           ))}
         </select>

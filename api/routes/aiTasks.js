@@ -51,11 +51,23 @@ async function findCeoDirective(env, idOrTaskNo) {
 const presentCeo = (row, me, role) => ceoDirectiveAsTask(
   row, canEditAiTask({ owner_login_id: row.assignee_login_id ?? '' }, me, role));
 
+const OWNER_DISPLAY_NAME_SQL = `COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),NULLIF(p.name,''))`;
+
+async function ownerDisplayName(env, loginId) {
+  if (!loginId) return null;
+  const row = await first(env,
+    `SELECT ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name
+       FROM profiles p WHERE lower(p.login_id)=lower(?) LIMIT 1`, loginId);
+  return row?.owner_display_name || null;
+}
+
 async function presentWithEvents(env, task) {
   const events = await all(env,
     'SELECT id,actor_login_id,kind,body,created_at FROM ai_task_events WHERE task_id=? ORDER BY created_at ASC, rowid ASC LIMIT 500',
     task.id);
-  return { ...task, events };
+  // 담당자 표시는 저장된 owner_label보다 프로필 최신 표시명을 우선한다(애디-019 후속).
+  // 기존 owner_label과 API 계약은 유지하고 owner_display_name만 추가한다.
+  return { ...task, owner_display_name: await ownerDisplayName(env, task.owner_login_id), events };
 }
 
 export function register(router) {
@@ -138,23 +150,30 @@ export function register(router) {
       if (!ceoOnly) {
         const where = [];
         const args = [];
-        if (status) { where.push('status=?'); args.push(status); }
-        if (ownerFilter !== null) { where.push('owner_login_id=?'); args.push(ownerFilter); }
+        if (status) { where.push('t.status=?'); args.push(status); }
+        if (ownerFilter !== null) { where.push('t.owner_login_id=?'); args.push(ownerFilter); }
         if (ctx.query.ceo_directive_id) {
-          where.push('ceo_directive_id=?'); args.push(clean(ctx.query.ceo_directive_id, 100));
+          where.push('t.ceo_directive_id=?'); args.push(clean(ctx.query.ceo_directive_id, 100));
         }
         if (q) {
-          where.push('(task_no LIKE ? OR title LIKE ? OR owner_label LIKE ?)');
+          where.push('(t.task_no LIKE ? OR t.title LIKE ? OR t.owner_label LIKE ? OR p.preferred_name LIKE ? OR p.full_name LIKE ? OR p.name LIKE ?)');
           const like = `%${clean(ctx.query.q, 100)}%`;
-          args.push(like, like, like);
+          args.push(like, like, like, like, like, like);
         }
         taskRows = await all(ctx.env,
-          `SELECT * FROM ai_tasks ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
-            ORDER BY CASE status WHEN '진행중' THEN 0 WHEN '막힘' THEN 1 WHEN '대기' THEN 2 WHEN '보류' THEN 3 ELSE 4 END,
-                     (due_date IS NULL OR due_date=''), due_date, updated_at DESC
+          `SELECT t.*, ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name
+             FROM ai_tasks t
+             LEFT JOIN profiles p ON lower(p.login_id)=lower(t.owner_login_id)
+            ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+            ORDER BY CASE t.status WHEN '진행중' THEN 0 WHEN '막힘' THEN 1 WHEN '대기' THEN 2 WHEN '보류' THEN 3 ELSE 4 END,
+                     (t.due_date IS NULL OR t.due_date=''), t.due_date, t.updated_at DESC
             LIMIT 500`, ...args);
       }
 
+      const profileRows = await all(ctx.env,
+        `SELECT p.login_id, ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name
+           FROM profiles p WHERE p.login_id IS NOT NULL AND p.login_id<>''`);
+      const displayByLogin = new Map(profileRows.map((p) => [String(p.login_id).toLowerCase(), p.owner_display_name || null]));
       const ceoRowsAll = await listCeoDirectiveRows(ctx.env);
       let ceoRows = [];
       if (!linkedOnly) {
@@ -163,7 +182,7 @@ export function register(router) {
           if (status && asTask.status !== status) return false;
           if (ownerFilter !== null && asTask.owner_login_id !== ownerFilter) return false;
           if (ctx.query.ceo_directive_id && r.id !== clean(ctx.query.ceo_directive_id, 100)) return false;
-          if (q && !`${asTask.task_no} ${asTask.title} ${asTask.owner_label}`.toLowerCase().includes(q)) return false;
+          if (q && !`${asTask.task_no} ${asTask.title} ${asTask.owner_label} ${displayByLogin.get(String(asTask.owner_login_id || '').toLowerCase()) || ''}`.toLowerCase().includes(q)) return false;
           return true;
         });
       }
@@ -171,7 +190,10 @@ export function register(router) {
       const limit = Math.min(Math.max(Number(ctx.query.limit) || 300, 1), 500);
       const merged = sortBoardRows([
         ...taskRows.map((row) => presentTask(row, me, role)),
-        ...ceoRows.map((row) => presentCeo(row, me, role)),
+        ...ceoRows.map((row) => ({
+          ...presentCeo(row, me, role),
+          owner_display_name: displayByLogin.get(String(row.assignee_login_id || '').toLowerCase()) || null,
+        })),
       ]).slice(0, limit);
 
       const countRows = await all(ctx.env,
@@ -185,14 +207,18 @@ export function register(router) {
       }
       const taskTotal = Object.values(taskCounts).reduce((a, n) => a + n, 0);
       const owners = await all(ctx.env,
-        `SELECT owner_login_id, MAX(owner_label) AS owner_label, COUNT(*) AS n
-           FROM ai_tasks GROUP BY owner_login_id ORDER BY n DESC`);
+        `SELECT t.owner_login_id, MAX(t.owner_label) AS owner_label,
+                ${OWNER_DISPLAY_NAME_SQL} AS owner_display_name, COUNT(*) AS n
+           FROM ai_tasks t
+           LEFT JOIN profiles p ON lower(p.login_id)=lower(t.owner_login_id)
+          GROUP BY t.owner_login_id, owner_display_name ORDER BY n DESC`);
       const ownerById = new Map(owners.map((o) => [o.owner_login_id, { ...o }]));
       for (const r of ceoRowsAll) {
         const id = r.assignee_login_id ?? '';
-        const cur = ownerById.get(id) ?? { owner_login_id: id, owner_label: id, n: 0 };
+        const cur = ownerById.get(id) ?? { owner_login_id: id, owner_label: id, owner_display_name: displayByLogin.get(String(id).toLowerCase()) || null, n: 0 };
         cur.n += 1;
         if (!cur.owner_label) cur.owner_label = id;
+        if (!cur.owner_display_name) cur.owner_display_name = displayByLogin.get(String(id).toLowerCase()) || null;
         ownerById.set(id, cur);
       }
       return {
@@ -218,12 +244,12 @@ export function register(router) {
       if (String(ctx.params.id).startsWith('ceo:')) {
         const row = await findCeoDirective(ctx.env, ctx.params.id);
         if (!row) fail(404, '대표 지시를 찾을 수 없습니다.', 'task_not_found');
-        return presentCeo(row, me, role);
+        return { ...presentCeo(row, me, role), owner_display_name: await ownerDisplayName(ctx.env, row.assignee_login_id) };
       }
       const task = await getAiTask(ctx.env, ctx.params.id);
       if (!task) {
         const row = await findCeoDirective(ctx.env, ctx.params.id);
-        if (row) return presentCeo(row, me, role);
+        if (row) return { ...presentCeo(row, me, role), owner_display_name: await ownerDisplayName(ctx.env, row.assignee_login_id) };
         fail(404, '작업을 찾을 수 없습니다.', 'task_not_found');
       }
       return {
