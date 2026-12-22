@@ -90,11 +90,13 @@ export function register(router) {
       const profiles = await all(ctx.env,
         `SELECT p.login_id,
                 COALESCE(NULLIF(p.preferred_name,''),NULLIF(p.full_name,''),p.name,'') AS display_name,
-                p.role_label, p.company_email, p.last_seen_at, p.org_sort
+                p.role_label, p.company_email, p.last_seen_at, p.org_sort,
+                d.name AS department_name, d.sort_order AS department_sort
            FROM profiles p
+           LEFT JOIN departments d ON d.id=p.department_id
           WHERE p.member_type='ai' AND p.membership_status='approved'
             AND p.employment_status<>'resigned' AND p.login_id<>''
-          ORDER BY p.org_sort, p.login_id`);
+          ORDER BY COALESCE(d.sort_order,999), p.org_sort, p.login_id`);
       const running = await all(ctx.env,
         `SELECT owner_login_id, task_no, title, updated_at FROM ai_tasks
           WHERE status='진행중' AND owner_login_id<>''
@@ -124,6 +126,9 @@ export function register(router) {
           login_id: p.login_id,
           display_name: p.display_name || p.login_id,
           role_label: p.role_label ?? '',
+          department_name: p.department_name ?? '',
+          department_sort: p.department_sort ?? 999,
+          org_sort: p.org_sort ?? 999,
           email: p.company_email ?? '',
           online: !!p.last_seen_at && now - Date.parse(p.last_seen_at) < AI_ONLINE_WINDOW_MS,
           last_seen_at: p.last_seen_at ?? null,
@@ -135,7 +140,16 @@ export function register(router) {
             AI_TASK_STATUSES.map((s) => [s, countsByOwner.get(p.login_id)?.[s] ?? 0])),
         };
       });
-      members.sort((a, b) => Number(b.online) - Number(a.online));
+      // 팀(부서)별 소팅: 부서 순서는 그 부서 첫 멤버의 조직 순서로 정하고,
+      // 부서 안에서는 조직 순서대로 둔다. 온라인/오프라인 구분은 화면이 한다.
+      const deptRank = new Map();
+      for (const m of members) {
+        const key = m.department_name || '';
+        if (!deptRank.has(key) || m.org_sort < deptRank.get(key)) deptRank.set(key, m.org_sort);
+      }
+      members.sort((a, b) => (deptRank.get(a.department_name || '') - deptRank.get(b.department_name || ''))
+        || (a.org_sort - b.org_sort)
+        || String(a.login_id).localeCompare(String(b.login_id)));
       return { members, online_window_ms: AI_ONLINE_WINDOW_MS, at: nowIso() };
     });
 
