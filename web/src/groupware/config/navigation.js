@@ -6,6 +6,9 @@ export const GROUPWARE_NAVIGATION = [
   { key: 'talk', label: '커뮤니케이션', path: '/talk' },
   { key: 'letters', label: '사내레터', path: '/letters' },
   { key: 'work-orders', label: '작업지시서', path: '/work-orders' },
+  { key: 'ceo-directives', label: '대표님 지시사항', path: '/ceo-directives' },
+  { key: 'board-sheet', label: '보드 작업 공유표', href: 'https://docs.google.com/spreadsheets/d/1cRMqT2Sq7g2cQS1ycMFaNBgboYo06e5LtIGcIFY_je8/edit', newTab: true },
+  { key: 'board-drive', label: '보드 공유 드라이브', href: 'https://drive.google.com/drive/folders/1_gdnK1kCz4jOveV2PYYseE0prWrPtFpo', newTab: true },
   { key: 'organization', label: '조직도', path: '/organization' },
   { key: 'admin', label: '관리자', path: '/admin', requiredPermission: 'admin.access' },
 ];
@@ -27,6 +30,7 @@ const TRAIL_RULES = [
   [/^\/talk(\/.*)?$/, ['커뮤니케이션', null]],
   [/^\/letters$/, ['사내레터', null]],
   [/^\/work-orders$/, ['작업지시서', null]],
+  [/^\/ceo-directives$/, ['대표님 지시사항', null]],
   [/^\/crm$/, ['영업관리', null]],
   [/^\/profile$/, ['내 프로필', null]],
 ];

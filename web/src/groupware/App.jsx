@@ -31,6 +31,7 @@ const TalkPage = lazyRoute(() => import('./pages/internal/TalkPage.jsx'));
 const LetterPage = lazyRoute(() => import('./pages/internal/LetterPage.jsx'));
 const CrmPage = lazyRoute(() => import('./pages/internal/CrmPage.jsx'));
 const WorkOrdersPage = lazyRoute(() => import('./pages/internal/WorkOrdersPage.jsx'));
+const CeoDirectivesPage = lazyRoute(() => import('./pages/internal/CeoDirectivesPage.jsx'));
 
 function LetterRoute() {
   return <LazyBoundary message="사내레터를 불러오고 있습니다."><LetterPage /></LazyBoundary>;
@@ -95,6 +96,7 @@ export default function App() {
               <Route path="talk" element={<TalkRoute />} />
               <Route path="letters" element={<LetterRoute />} />
               <Route path="work-orders" element={<LazyBoundary message="작업지시서를 불러오고 있습니다."><WorkOrdersPage /></LazyBoundary>} />
+              <Route path="ceo-directives" element={<LazyBoundary message="대표님 지시사항을 불러오고 있습니다."><CeoDirectivesPage /></LazyBoundary>} />
               <Route path="crm" element={<LazyBoundary message="영업관리를 불러오고 있습니다."><CrmPage /></LazyBoundary>} />
               <Route path="talk/:roomId" element={<TalkRoute />} />
               <Route element={<AdminRoute />}>

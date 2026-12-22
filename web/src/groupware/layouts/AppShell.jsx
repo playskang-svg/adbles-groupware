@@ -35,6 +35,7 @@ function labelForRoute(pathname, search) {
   if (pathname.startsWith('/talk')) return '커뮤니케이션';
   if (pathname.startsWith('/letters')) return '사내레터';
   if (pathname.startsWith('/work-orders')) return '작업지시서';
+  if (pathname.startsWith('/ceo-directives')) return '대표님 지시사항';
   if (pathname.startsWith('/organization')) return '조직도';
   if (pathname.startsWith('/profile')) return '내 프로필';
   if (pathname.startsWith('/search')) return '통합 검색';
@@ -91,6 +92,18 @@ export default function AppShell() {
               <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11 12 4l9 7" /><path d="M6 10v9h12v-9" /></svg>
               <span className="gw-tool-label">홈</span>
             </Link>
+            <Link className="gw-site-home-button" to="/ceo-directives" title="대표님 지시사항" aria-label="대표님 지시사항">
+              <span aria-hidden="true">📌</span>
+              <span className="gw-tool-label">대표님 지시</span>
+            </Link>
+            <a className="gw-site-home-button" href="https://docs.google.com/spreadsheets/d/1cRMqT2Sq7g2cQS1ycMFaNBgboYo06e5LtIGcIFY_je8/edit" target="_blank" rel="noopener noreferrer" title="보드 작업 공유표 (새 창)" aria-label="보드 작업 공유표, 새 창">
+              <span aria-hidden="true">📋</span>
+              <span className="gw-tool-label">보드 작업표</span>
+            </a>
+            <a className="gw-site-home-button" href="https://drive.google.com/drive/folders/1_gdnK1kCz4jOveV2PYYseE0prWrPtFpo" target="_blank" rel="noopener noreferrer" title="보드 공유 드라이브 (새 창)" aria-label="보드 공유 드라이브, 새 창">
+              <span aria-hidden="true">📁</span>
+              <span className="gw-tool-label">보드 드라이브</span>
+            </a>
             <a className="gw-site-home-button gw-site-globe-button" href="https://adbles.com/" target="_blank" rel="noopener noreferrer" title="회사 홈페이지 (새 창)" aria-label="회사 홈페이지, 새 창">
               <span className="gw-globe-icon" aria-hidden="true">🌐</span>
               <span className="gw-tool-label">홈페이지</span>
@@ -163,9 +176,9 @@ function TopWeather() {
 // 좁은 화면에서는 입력칸을 접고 돋보기만 남긴다. 누르면 펼쳐지며 커서가
 // 들어간다 — 접힌 채로는 무엇을 하는 버튼인지 알 수 없으니 aria-label 을 둔다.
 // 모바일 주메뉴(햄버거). 좁은 화면(760px 이하)에서는 상단 아이콘을 여기로 모은다(2026-12-07 대표 지시).
-const MENU_ICONS = { dashboard: '🏠', organization: '👥', boards: '📋', admin: '🛡️' };
+const MENU_ICONS = { dashboard: '🏠', organization: '👥', boards: '📋', admin: '🛡️', 'ceo-directives': '📌', 'board-sheet': '📋', 'board-drive': '📁', 'work-orders': '📝' };
 // 이메일·그룹톡은 메뉴 맨 위 소통 칸(gw-mnav-comm)에 따로 둔다.
-const MENU_ORDER = ['dashboard', 'boards', 'work-orders', 'organization'];
+const MENU_ORDER = ['dashboard', 'ceo-directives', 'board-sheet', 'board-drive', 'boards', 'work-orders', 'organization'];
 
 function MobileMenu({ isSuperAdmin, webmail = 0, talk = 0, letter = 0 }) {
   const location = useLocation();
