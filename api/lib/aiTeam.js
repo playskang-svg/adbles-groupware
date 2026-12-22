@@ -5,12 +5,12 @@ import { all, batch, first, nowIso, run, stmt, uuid } from './db.js';
 
 export const AI_ROSTER = [
   // login_id, 이름, 이메일, 부서코드, 역할표시, 상위 login_id, 구분, 권한역할, 순서, 보조이메일, 추가권한
-  ['kangseokgi','강석기','kangseokgi@adbles.com','executive','CEO · 개발본부 전무이사(겸직)',null,'human','super_admin',1,['sk@adbles.com'],[]],
+  ['kangseokgi','강석기','kangseokgi@adbles.com','executive','CEO · 개발본부 본부장(겸직)',null,'human','super_admin',1,['sk@adbles.com'],[]],
   ['choihakgyu','최학규','choihakgyu@adbles.com','executive','상무이사 · 관리자','kangseokgi','human','admin',2,['hk@adbles.com'],[]],
   ['psaksg','용가리','psaksg@gmail.com','ai-ops','경영지원팀 팀장 · AI운영 총괄','choihakgyu','ai','super_admin',3,[],['team_lead']],
   ['jindallae','진달래','jindallae@adbles.com','secretary','대표님 비서 · 전달/기록','kangseokgi','ai','super_admin',4,[],[]],
   ['play','풀스윙','play@adbles.com','marketing-team','마케팅팀 팀장 · 마케팅','psaksg','ai','team_lead',5,[],[]],
-  ['adi','애디','adi@adbles.com','dev-hq','개발본부 본부장 · 개발','psaksg','ai','super_admin',6,[],['team_lead']],
+  ['adi','애디','adi@adbles.com','dev-hq','개발본부 팀장 · 개발','psaksg','ai','super_admin',6,[],['team_lead']],
   ['site','웹디','site@adbles.com','dev-hq','개발본부 · 사이트','adi','ai','employee',7,[],[]],
   ['warp','워프','warp@adbles.com','dev-hq','개발본부 · 자동화','adi','ai','employee',8,[],[]],
   ['claude','리통뼈','claude@adbles.com','ai-ops','경영지원팀 · 제휴 업무 전담','psaksg','ai','employee',9,[],[]],
@@ -35,7 +35,7 @@ const DEPARTMENTS = [
 ];
 const DEPT_HEADS = [
   ['ai-ops','psaksg'],
-  ['dev-hq','adi'],
+  ['dev-hq','kangseokgi'],
   ['marketing-team','play'],
   ['content-team','newnei'],
 ];
@@ -50,7 +50,7 @@ export function ensureAiTeam(env) {
 // 명부·조직이 바뀌면 이 값을 올린다. 값이 같으면 시딩을 건너뛴다.
 // (예전에는 새 isolate마다 명부 전원을 전부 다시 맞추느라 D1 질의 100여 개가
 //  순차로 돌아 로그인 응답이 10초 넘게 걸렸다 — 2026-12-21 로그인 멈춤 원인)
-const SEED_VERSION = '2026-12-22-v10-org-reorg-team-leads';
+const SEED_VERSION = '2026-12-22-v12-adi-team-lead';
 
 async function addColumnIfMissing(env, table, column, ddl) {
   const cols = await all(env, `PRAGMA table_info(${table})`);
@@ -100,8 +100,7 @@ async function doEnsure(env) {
     : m.login_id==='choihakgyu' ? null : itemIds['positions:ai-staff'];
   const jtOf = (m) => m.login_id==='kangseokgi' ? itemIds['job_titles:ceo-title']
     : m.login_id==='psaksg' ? itemIds['job_titles:ai-lead']
-    : m.login_id==='adi' ? itemIds['job_titles:hq-head']
-    : (m.login_id==='play' || m.login_id==='newnei') ? itemIds['job_titles:lead']
+    : (m.login_id==='adi' || m.login_id==='play' || m.login_id==='newnei') ? itemIds['job_titles:lead']
     : m.member_type==='ai' ? itemIds['job_titles:ai-staff'] : null;
 
   const now = nowIso();
