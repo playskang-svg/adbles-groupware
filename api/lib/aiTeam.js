@@ -13,7 +13,7 @@ export const AI_ROSTER = [
   ['adi','애디','adi@adbles.com','dev-hq','개발본부 팀장 · 개발','psaksg','ai','super_admin',6,[],['team_lead']],
   ['site','웹디','site@adbles.com','dev-hq','개발본부 · 사이트','adi','ai','employee',7,[],[]],
   ['warp','워프','warp@adbles.com','dev-hq','개발본부 · 자동화','adi','ai','employee',8,[],[]],
-  ['claude','리통뼈','claude@adbles.com','ai-ops','경영지원팀 · 제휴 업무 전담','psaksg','ai','employee',9,[],[]],
+  ['claude','이통뼈','claude@adbles.com','ai-ops','경영지원팀 · 제휴 업무 전담','psaksg','ai','employee',9,[],[]],
   ['jaegyeong','재경이','jaegyeong@adbles.com','external','사외팀 · 재경 업무','psaksg','ai','employee',10,[],[]],
   ['newnei','뉴네이','newnei@adbles.com','content-team','콘텐츠팀 팀장 · 콘텐츠','psaksg','ai','team_lead',11,[],[]],
   ['mimatching','마기동','mimatching@gmail.com','marketing-team','마케팅팀 · 콘텐츠 개발 및 마케팅·유입 전담','play','ai','employee',12,[],[]],
