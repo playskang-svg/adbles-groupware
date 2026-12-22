@@ -11,6 +11,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { youTubeThumbnail } from '../../components/editor/YouTubeEmbed.js';
 import { useLetterUnread, useTalkUnreadShared, useWebmailUnread } from '../../context/ChatLauncherContext.jsx';
 import { crmService } from '../../services/crmService.js';
+import { aiTaskService } from '../../services/aiTaskService.js';
 
 // 대시보드 맨 위 바로가기: 메일, 그룹톡(사내 메신저), 영업관리(노션 연동).
 // 안 읽은 수는 상단(AppShell)이 센 값을 같이 쓴다.
@@ -42,6 +43,10 @@ function DashboardQuickBar() {
           <span className="gw-quick-icon"><QuickIcon kind="crm" /></span>
           <span className="gw-quick-text"><strong>영업관리</strong><small>그룹웨어에서 열기</small></span>
         </Link>
+        <Link className="gw-quick" to="/tasks" aria-label="작업 보드">
+          <span className="gw-quick-icon" aria-hidden="true">🗂️</span>
+          <span className="gw-quick-text"><strong>작업 보드</strong><small>AI 작업 상태·결과</small></span>
+        </Link>
         <Link className="gw-quick" to="/ceo-directives" aria-label="대표님 지시사항">
           <span className="gw-quick-icon" aria-hidden="true">📌</span>
           <span className="gw-quick-text"><strong>대표님 지시사항</strong><small>직접 지시한 일만 모아 보기</small></span>
@@ -60,6 +65,58 @@ function DashboardQuickBar() {
   );
 }
 
+
+// 접속자별 현재 작업 현황(애디-015): 온라인 AI별 진행중 작업과 마지막 활동.
+// 접속 판정은 서버가 AI 온라인 창(profiles.last_seen_at)으로 하고, 오프라인은 접어 둔다.
+function AiTaskPresencePanel() {
+  const [members, setMembers] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    aiTaskService.presenceSummary()
+      .then((data) => { if (alive) setMembers(data?.members ?? []); })
+      .catch(() => { if (alive) setMembers([]); });
+    return () => { alive = false; };
+  }, []);
+  if (!members || members.length === 0) return null;
+  const fmtAt = (iso) => (iso
+    ? new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : '-');
+  const row = (m) => (
+    <li key={m.login_id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'baseline', padding: '5px 2px', borderBottom: '1px solid #eef2f7' }}>
+      <span aria-hidden="true">{m.online ? '🟢' : '⚪'}</span>
+      <strong>{m.display_name}</strong>
+      <span style={{ color: '#5b6d74', fontSize: 12 }}>{m.login_id}</span>
+      {m.current_task ? (
+        <span>
+          <Link to="/tasks">{m.current_task.task_no}</Link> {m.current_task.title}
+        </span>
+      ) : <span style={{ color: '#5b6d74' }}>진행중 작업 없음</span>}
+      <span style={{ marginLeft: 'auto', color: '#5b6d74', fontSize: 12 }}>
+        마지막 활동 {fmtAt(m.last_activity_at)}
+        {m.counts?.['막힘'] ? ` · 막힘 ${m.counts['막힘']}` : ''}
+      </span>
+    </li>
+  );
+  const online = members.filter((m) => m.online);
+  const offline = members.filter((m) => !m.online);
+  return (
+    <section className="gw-panel" aria-labelledby="dashboard-ai-tasks-title" style={{ margin: '14px 0', padding: '18px 20px 16px' }}>
+      <div className="gw-panel-heading">
+        <h2 id="dashboard-ai-tasks-title">접속자별 현재 작업 현황</h2>
+        <Link to="/tasks">작업 보드</Link>
+      </div>
+      {online.length === 0
+        ? <p style={{ color: '#5b6d74' }}>지금 접속 중인 AI가 없습니다.</p>
+        : <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{online.map(row)}</ul>}
+      {offline.length > 0 && (
+        <details style={{ marginTop: 8 }}>
+          <summary>오프라인 {offline.length}명</summary>
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{offline.map(row)}</ul>
+        </details>
+      )}
+    </section>
+  );
+}
 
 // 공지사항 위에 붙는 영업관리 요약. 핵심지표와 차트만 보여주고,
 // 메뉴 카드 그리드는 위아래 메뉴와 중복이라 두지 않는다. 이동은 아래
@@ -840,6 +897,8 @@ export default function DashboardPage() {
       <DashboardQuickBar />
       <ProfileCard />
       <BusinessCardPanel />
+
+      <AiTaskPresencePanel />
 
       <SalesHomePanel />
 

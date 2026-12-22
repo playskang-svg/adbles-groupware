@@ -19,11 +19,12 @@ import { register as registerActivity, recordApiActivity } from './routes/activi
 import { register as registerAiTeam } from './routes/aiTeam.js';
 import { register as registerWorkOrders } from './routes/workOrders.js';
 import { register as registerCeoDirectives } from './routes/ceoDirectives.js';
+import { register as registerAiTasks } from './routes/aiTasks.js';
 import { ensureAiTeam } from './lib/aiTeam.js';
 import { ensureIdeaBoard } from './lib/ideaBoard.js';
 
 const router = createRouter();
-[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm, registerActivity, registerAiTeam, registerWorkOrders, registerCeoDirectives]
+[registerAuth, registerIdentity, registerBoards, registerPortal, registerWebmail, registerWebmailAddressbook, registerPartnerAdmin, registerRealtime, registerLetters, registerCrm, registerActivity, registerAiTeam, registerWorkOrders, registerCeoDirectives, registerAiTasks]
   .forEach((register) => register(router));
 
 // rpc 호환 엔드포인트: 프론트의 supabase.rpc(name, params) 가 그대로 여기로 온다.
