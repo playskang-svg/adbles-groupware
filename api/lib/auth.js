@@ -37,10 +37,28 @@ export async function verifyPassword(env, password, stored) {
 export const sha256Hex = async (text) => hex(await crypto.subtle.digest('SHA-256', enc.encode(text)));
 
 const SESSION_DAYS = 30;
+// 세션 자동 연장(슬라이딩 만료): 남은 기간이 절반 이하일 때만 만료일을 지금부터
+// 30일로 미룬다. 계속 접속하는 한 재로그인이 필요 없고, DB 쓰기는 세션당
+// 최대 15일에 한 번만 일어난다. 만료·삭제(로그아웃)된 세션은 되살리지 않는다.
+export const sessionExpiryFrom = (nowMs) => new Date(nowMs + SESSION_DAYS * 864e5).toISOString();
+export function shouldExtendSession(expiresAt, nowMs) {
+  const exp = Date.parse(expiresAt);
+  if (!Number.isFinite(exp) || exp <= nowMs) return false;
+  return exp - nowMs <= (SESSION_DAYS / 2) * 864e5;
+}
+async function slideSessionExpiry(ctx, tokenHash, expiresAt) {
+  const nowMs = Date.now();
+  if (!shouldExtendSession(expiresAt, nowMs)) return expiresAt;
+  const next = sessionExpiryFrom(nowMs);
+  // WHERE 의 expires_at>now 조건이 만료·삭제된 세션의 부활을 막는다.
+  await run(ctx.env, 'UPDATE sessions SET expires_at=? WHERE token_hash=? AND expires_at>?',
+    next, tokenHash, new Date(nowMs).toISOString()).catch(() => {});
+  return next;
+}
 
 export async function createSession(env, userId, userAgent = '') {
   const token = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  const expires = new Date(Date.now() + SESSION_DAYS * 864e5).toISOString();
+  const expires = sessionExpiryFrom(Date.now());
   await run(env, 'INSERT INTO sessions (token_hash,user_id,expires_at,user_agent) VALUES (?,?,?,?)',
     await sha256Hex(token), userId, expires, userAgent.slice(0, 200));
   await run(env, 'UPDATE users SET last_sign_in_at=? WHERE id=?', nowIso(), userId);
@@ -78,12 +96,13 @@ export async function currentUser(ctx) {
   if (!token) return null;
   const hash = await sha256Hex(token);
   const row = await first(ctx.env,
-    `SELECT u.id, u.email FROM sessions s JOIN users u ON u.id=s.user_id
+    `SELECT u.id, u.email, s.expires_at AS session_expires_at FROM sessions s JOIN users u ON u.id=s.user_id
      WHERE s.token_hash=? AND s.expires_at>?`, hash, nowIso());
   if (row) {
-    ctx._user = row;
+    ctx._sessionExpiresAt = await slideSessionExpiry(ctx, hash, row.session_expires_at);
+    ctx._user = { id: row.id, email: row.email };
     await touchAiApiPresence(ctx, row.id);
-    return row;
+    return ctx._user;
   }
   // AI API 토큰도 같은 Bearer 로 받는다(그룹톡·사내레터 RPC 그대로 사용 가능).
   try {
