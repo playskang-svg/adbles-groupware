@@ -27,7 +27,7 @@ function DashboardQuickBar() {
   const talk = useTalkUnreadShared();
   const badge = (n) => n > 0 && <b className="gw-quick-badge">{n > 99 ? '99+' : n}</b>;
   return (
-    <section className="gw-quickwrap" aria-label="메일·커뮤니케이션·영업관리·대표님 지시사항·보드 바로가기">
+    <section className="gw-quickwrap" aria-label="메일·커뮤니케이션·영업관리·대표 지시·보드 바로가기">
       <div className="gw-quickbar">
         <Link className="gw-quick gw-quick--mail" to="/webmail" aria-label={mail > 0 ? `메일, 안 읽은 메일 ${mail}통` : '메일'}>
           <span className="gw-quick-icon"><QuickIcon kind="mail" /></span>
@@ -47,9 +47,9 @@ function DashboardQuickBar() {
           <span className="gw-quick-icon" aria-hidden="true">🗂️</span>
           <span className="gw-quick-text"><strong>작업 보드</strong><small>AI 작업 상태·결과</small></span>
         </Link>
-        <Link className="gw-quick" to="/ceo-directives" aria-label="대표님 지시사항">
+        <Link className="gw-quick" to="/tasks?filter=ceo" aria-label="대표 지시">
           <span className="gw-quick-icon" aria-hidden="true">📌</span>
-          <span className="gw-quick-text"><strong>대표님 지시사항</strong><small>직접 지시한 일만 모아 보기</small></span>
+          <span className="gw-quick-text"><strong>대표 지시</strong><small>작업 보드에서 모아 보기</small></span>
         </Link>
         <a className="gw-quick" href="https://docs.google.com/spreadsheets/d/1cRMqT2Sq7g2cQS1ycMFaNBgboYo06e5LtIGcIFY_je8/edit" target="_blank" rel="noopener noreferrer" aria-label="보드 작업 공유표, 새 창">
           <span className="gw-quick-icon" aria-hidden="true">📋</span>

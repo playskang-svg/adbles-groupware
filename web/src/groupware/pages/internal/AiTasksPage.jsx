@@ -4,6 +4,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { aiTaskService } from '../../services/aiTaskService.js';
 
 // 작업 보드: AI 작업 상태·결과·막힘을 애그넷 안에서 관리한다(애디-015).
+// 애디-018: 대표 지시(ceo_directives)도 이 보드에 합쳐 보여 준다.
+// 상단 전체/대표 지시 탭(?filter=ceo)으로 전환하고, 대표 지시에는 강조 배지를 단다.
 // 작업 상태 기록은 이 보드, 공식 지시·완료 보고는 레터, 실시간 대화는
 // 커뮤니케이션, 전사 공지는 공지사항/업무게시판을 쓴다.
 const STATUSES = ['대기', '진행중', '완료', '막힘', '보류'];
@@ -16,6 +18,18 @@ const fmt = (iso) => (iso
   : '-');
 const ownerText = (t) => t.owner_label || t.owner_login_id || '미배정';
 
+const isCeo = (t) => t.is_ceo_directive === true || t.source === 'ceo';
+const isCeoRelated = (t) => isCeo(t) || !!t.ceo_directive_id;
+
+function CeoBadge() {
+  return (
+    <span style={{
+      background: '#7a2e0e', color: '#fff', fontWeight: 800, fontSize: 12,
+      borderRadius: 999, padding: '2px 9px', whiteSpace: 'nowrap',
+    }}>대표 지시</span>
+  );
+}
+
 function StatusBadge({ status }) {
   return (
     <span style={{
@@ -27,8 +41,9 @@ function StatusBadge({ status }) {
 }
 
 export default function AiTasksPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const ceoDirectiveId = searchParams.get('ceo_directive_id') ?? '';
+  const ceoOnly = searchParams.get('filter') === 'ceo';
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -51,11 +66,21 @@ export default function AiTasksPage() {
   useEffect(() => { load(); }, [load]);
 
   const tasks = useMemo(() => (data?.tasks ?? []).filter((t) =>
-    (!statusFilter || t.status === statusFilter)
+    (!ceoOnly || isCeo(t))
+    && (!statusFilter || t.status === statusFilter)
     && (!ownerFilter || t.owner_login_id === ownerFilter
       || (ownerFilter === '__unassigned__' && !t.owner_login_id))),
-  [data, statusFilter, ownerFilter]);
-  const counts = data?.counts ?? {};
+  [data, ceoOnly, statusFilter, ownerFilter]);
+  const counts = (ceoOnly ? data?.ceo_counts : data?.counts) ?? {};
+  const totalCount = data?.total ?? (data?.tasks ?? []).length;
+  const ceoCount = data?.ceo_total
+    ?? (data?.tasks ?? []).filter(isCeo).length;
+  const setCeoTab = (only) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('ceo_directive_id');
+    if (only) next.set('filter', 'ceo'); else next.delete('filter');
+    setSearchParams(next);
+  };
   const owners = data?.owners ?? [];
 
   const openDetail = async (task) => {
@@ -81,7 +106,9 @@ export default function AiTasksPage() {
     if (!form.title.trim() || busy) return;
     setBusy(true);
     try {
-      await aiTaskService.create({ ...form, ceo_directive_id: ceoDirectiveId || undefined });
+      await aiTaskService.create(ceoOnly
+        ? { ...form, source: 'ceo' }
+        : { ...form, ceo_directive_id: ceoDirectiveId || undefined });
       setForm({ title: '', description: '', owner_login_id: '', due_date: '' });
       await load();
     } catch { setError('작업을 등록하지 못했습니다.'); } finally { setBusy(false); }
@@ -114,18 +141,31 @@ export default function AiTasksPage() {
       <header className="gw-page-header">
         <div>
           <h1 id="ai-tasks-title">작업 보드</h1>
-          <p>AI 작업 상태·결과·막힘은 여기 남깁니다. 공식 보고는 레터, 실시간 대화는 커뮤니케이션, 전사 공지는 공지사항을 씁니다.</p>
+          <p>AI 작업과 대표 지시를 한곳에서 봅니다. 공식 보고는 레터, 실시간 대화는 커뮤니케이션, 전사 공지는 공지사항을 씁니다.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link to="/ceo-directives">대표님 지시사항</Link>
           <Link to="/letters">사내레터</Link>
           <Link to="/talk">커뮤니케이션</Link>
         </div>
       </header>
       {error && <div className="gw-notice gw-notice--warning" role="alert">{error}</div>}
       {ceoDirectiveId && (
-        <p>대표님 지시와 연결된 작업만 보고 있습니다. <Link to="/tasks">전체 작업 보기</Link></p>
+        <p>대표 지시와 연결된 작업만 보고 있습니다. <Link to="/tasks">전체 작업 보기</Link>
+          {' · '}<Link to="/tasks?filter=ceo">대표 지시 전체 보기</Link></p>
       )}
+
+      <div role="tablist" aria-label="작업 구분" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0' }}>
+        <button type="button" role="tab" aria-selected={!ceoOnly && !ceoDirectiveId}
+          onClick={() => setCeoTab(false)}
+          style={!ceoOnly && !ceoDirectiveId ? { fontWeight: 800 } : undefined}>
+          전체 {totalCount}
+        </button>
+        <button type="button" role="tab" aria-selected={ceoOnly}
+          onClick={() => setCeoTab(true)}
+          style={ceoOnly ? { fontWeight: 800 } : undefined}>
+          대표 지시 {ceoCount}
+        </button>
+      </div>
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0' }}>
         {['', ...STATUSES].map((s) => (
@@ -152,7 +192,7 @@ export default function AiTasksPage() {
       </div>
 
       <form onSubmit={submit} style={{ display: 'grid', gap: 8, margin: '12px 0', padding: 12, border: '1px solid #d8dee6', borderRadius: 12 }}>
-        <strong>새 작업 등록</strong>
+        <strong>{ceoOnly ? '새 대표 지시 등록' : '새 작업 등록'}</strong>
         <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="작업명" required />
         <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="지시문·상세" rows={2} />
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -164,7 +204,7 @@ export default function AiTasksPage() {
         </div>
       </form>
 
-      {tasks.length === 0 && <p>표시할 작업이 없습니다.</p>}
+      {tasks.length === 0 && <p>{ceoOnly ? '표시할 대표 지시가 없습니다.' : '표시할 작업이 없습니다.'}</p>}
       {view === 'card' ? (
         <ul style={{ display: 'grid', gap: 10, listStyle: 'none', padding: 0 }}>
           {tasks.map((t) => (
@@ -175,7 +215,7 @@ export default function AiTasksPage() {
                   <StatusBadge status={t.status} />
                   <strong>{t.task_no}</strong>
                   <span>{t.title}</span>
-                  {t.ceo_directive_id && <span style={{ fontSize: 12, fontWeight: 700 }}>대표님 지시</span>}
+                  {isCeoRelated(t) && <CeoBadge />}
                 </span>
               </button>
               <p style={{ color: '#555', fontSize: 13, margin: '6px 0 0' }}>
@@ -214,7 +254,7 @@ export default function AiTasksPage() {
                       {t.task_no}
                     </button>
                   </td>
-                  <td style={{ padding: '6px 8px' }}>{t.title}{t.ceo_directive_id ? ' (대표님 지시)' : ''}</td>
+                  <td style={{ padding: '6px 8px' }}>{t.title} {isCeoRelated(t) && <CeoBadge />}</td>
                   <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{ownerText(t)}</td>
                   <td style={{ padding: '6px 8px' }}><StatusBadge status={t.status} /></td>
                   <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{t.due_date || '-'}</td>
@@ -237,7 +277,10 @@ export default function AiTasksPage() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <StatusBadge status={selected.status} />
             <strong>{selected.task_no} · {selected.title}</strong>
-            {selected.ceo_directive_id && <Link to="/ceo-directives">대표님 지시사항에서 보기</Link>}
+            {isCeoRelated(selected) && <CeoBadge />}
+            {selected.ceo_directive_id && !isCeo(selected) && (
+              <Link to="/tasks?filter=ceo">대표 지시 전체 보기</Link>
+            )}
             <button type="button" onClick={() => setSelected(null)} style={{ marginLeft: 'auto' }}>닫기</button>
           </div>
           <p style={{ color: '#555', fontSize: 13 }}>

@@ -1,7 +1,9 @@
 // 대표님 지시사항: 대표님이 직접 지시한 일만 모아 진행 상태를 본다.
 // 웹 화면(/ceo-directives)과 AI API(/api/gw/ai/directives)가 같은 핸들러를 쓴다.
-// 인증은 세션·AI 토큰 모두 requireMember 로 통과한다. 보드(작업 공유표)와는
-// 자동 동기화하지 않는다. 등록·상태 갱신은 진달래·총괄·각 AI가 이 API로 한다.
+// 인증은 세션·AI 토큰 모두 requireMember 로 통과한다.
+// 애디-018: ceo_directives 테이블이 원본이고, 작업 보드(aiTasks.js)가 이
+// 파일의 헬퍼로 지시를 합쳐 보여 준다(통합 뷰, 중복 레코드 없음).
+// 등록·상태 갱신은 진달래·총괄·각 AI가 이 API로 한다.
 import { all, first, nowIso, run, uuid } from '../lib/db.js';
 import { fail } from '../lib/http.js';
 import { requireMember } from '../lib/auth.js';
@@ -62,6 +64,94 @@ function ensureTables(env) {
 }
 
 const present = (r) => (r ? { ...r, status_label: STATUS_LABEL[r.status] ?? r.status } : r);
+
+// 작업 보드 통합 뷰(애디-018)용 내보내기. 상태는 보드 표기(대기/진행중/막힘/완료)로 맞춘다.
+export const ensureCeoDirectives = ensureTables;
+export const CEO_STATUS_TO_TASK = STATUS_LABEL;
+export const TASK_STATUS_TO_CEO = {
+  '대기': 'pending', '진행중': 'in_progress', '막힘': 'blocked', '완료': 'done',
+};
+export const normalizeCeoStatus = normalizeStatus;
+
+// ceo_directives 행을 ai_tasks 행과 같은 모양으로 바꾼다. id 는 'ceo:<uuid>' 로
+// 구분하고 원본 id 는 ceo_directive_id 에 남긴다. 원본 행은 건드리지 않는다.
+export function ceoDirectiveAsTask(r, canEdit = false) {
+  if (!r) return r;
+  const status = STATUS_LABEL[r.status] ?? r.status;
+  return {
+    id: `ceo:${r.id}`,
+    task_no: '대표 지시',
+    title: r.title,
+    description: r.body ?? '',
+    owner_login_id: r.assignee_login_id ?? '',
+    owner_label: r.assignee_login_id ?? '',
+    status,
+    due_date: r.due_at ?? null,
+    result_url: r.result_url ?? '',
+    blocked_reason: r.status === 'blocked' ? (r.note ?? '') : '',
+    comment: r.note ?? '',
+    source: 'ceo',
+    is_ceo_directive: true,
+    is_ceo_linked: false,
+    ceo_directive_id: r.id,
+    ceo_status: r.status,
+    created_by: r.created_by ?? '',
+    created_at: r.created_at,
+    updated_at: r.updated_at,
+    can_edit: canEdit,
+    events: [],
+  };
+}
+
+export async function listCeoDirectiveRows(env) {
+  await ensureTables(env);
+  return all(env, 'SELECT * FROM ceo_directives ORDER BY updated_at DESC LIMIT 500');
+}
+
+export async function getCeoDirectiveRow(env, id) {
+  await ensureTables(env);
+  return first(env, 'SELECT * FROM ceo_directives WHERE id=?', id);
+}
+
+// 보드에서 대표 지시를 고칠 때 쓰는 위임 수정. 필드 이름은 ceo_directives
+// 기준(status 는 pending|in_progress|blocked|done)으로 받는다.
+export async function updateCeoDirectiveRow(env, id, fields) {
+  await ensureTables(env);
+  const sets = [];
+  const args = [];
+  const set = (col, value) => { sets.push(`${col}=?`); args.push(value); };
+  if (fields.status !== undefined) set('status', fields.status);
+  if (fields.title !== undefined) set('title', String(fields.title).slice(0, 200));
+  if (fields.body !== undefined) set('body', String(fields.body).slice(0, 20000));
+  if (fields.assignee_login_id !== undefined) {
+    set('assignee_login_id', String(fields.assignee_login_id).trim().slice(0, 60));
+  }
+  if (fields.result_url !== undefined) set('result_url', String(fields.result_url).trim().slice(0, 1000));
+  if (fields.note !== undefined) set('note', String(fields.note).slice(0, 5000));
+  if (fields.due_at !== undefined) set('due_at', fields.due_at || null);
+  if (sets.length) {
+    set('updated_at', nowIso());
+    args.push(id);
+    await run(env, `UPDATE ceo_directives SET ${sets.join(', ')} WHERE id=?`, ...args);
+  }
+  return getCeoDirectiveRow(env, id);
+}
+
+export async function createCeoDirectiveRow(env, input, createdBy) {
+  await ensureTables(env);
+  const id = uuid();
+  const now = nowIso();
+  await run(env,
+    `INSERT INTO ceo_directives (id,title,body,status,assignee_login_id,result_url,note,due_at,created_by,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    id, String(input.title).slice(0, 200), String(input.body ?? '').slice(0, 20000),
+    input.status ?? 'pending',
+    String(input.assignee_login_id ?? '').trim().slice(0, 60),
+    String(input.result_url ?? '').trim().slice(0, 1000),
+    String(input.note ?? '').slice(0, 5000),
+    input.due_at || null, createdBy, now, now);
+  return getCeoDirectiveRow(env, id);
+}
 
 async function getDirective(env, id) {
   const row = await first(env, 'SELECT * FROM ceo_directives WHERE id=?', id);
