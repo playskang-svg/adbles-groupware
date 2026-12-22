@@ -29,6 +29,7 @@ function StatusBadge({ status }) {
 export default function AiTasksPage() {
   const [searchParams] = useSearchParams();
   const ceoDirectiveId = searchParams.get('ceo_directive_id') ?? '';
+  const ceoOnly = searchParams.get('filter') === 'ceo';
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -41,12 +42,12 @@ export default function AiTasksPage() {
 
   const load = useCallback(async () => {
     try {
-      setData(await aiTaskService.list({ all: '1', ceo_directive_id: ceoDirectiveId }));
+      setData(await aiTaskService.list({ all: '1', ceo_directive_id: ceoDirectiveId, filter: ceoOnly ? 'ceo' : '' }));
       setError('');
     } catch {
       setError('작업 보드를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
     }
-  }, [ceoDirectiveId]);
+  }, [ceoDirectiveId, ceoOnly]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -117,14 +118,22 @@ export default function AiTasksPage() {
           <p>AI 작업 상태·결과·막힘은 여기 남깁니다. 공식 보고는 레터, 실시간 대화는 커뮤니케이션, 전사 공지는 공지사항을 씁니다.</p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <Link to="/ceo-directives">대표님 지시사항</Link>
+          <Link to="/tasks?filter=ceo">대표님 지시</Link>
           <Link to="/letters">사내레터</Link>
           <Link to="/talk">커뮤니케이션</Link>
         </div>
       </header>
       {error && <div className="gw-notice gw-notice--warning" role="alert">{error}</div>}
-      {ceoDirectiveId && (
-        <p>대표님 지시와 연결된 작업만 보고 있습니다. <Link to="/tasks">전체 작업 보기</Link></p>
+      <div style={{ display: 'flex', gap: 8, margin: '8px 0' }} role="tablist" aria-label="작업 구분">
+        <Link to="/tasks" aria-current={!ceoOnly ? 'page' : undefined}
+          style={!ceoOnly ? { fontWeight: 700 } : undefined}>전체</Link>
+        <Link to="/tasks?filter=ceo" aria-current={ceoOnly ? 'page' : undefined}
+          style={ceoOnly ? { fontWeight: 700 } : undefined}>
+          대표님 지시{data?.ceo_count != null ? ` ${data.ceo_count}` : ''}
+        </Link>
+      </div>
+      {(ceoDirectiveId || ceoOnly) && (
+        <p>대표님 지시 작업만 보고 있습니다. <Link to="/tasks">전체 작업 보기</Link></p>
       )}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '8px 0' }}>
@@ -175,7 +184,7 @@ export default function AiTasksPage() {
                   <StatusBadge status={t.status} />
                   <strong>{t.task_no}</strong>
                   <span>{t.title}</span>
-                  {t.ceo_directive_id && <span style={{ fontSize: 12, fontWeight: 700 }}>대표님 지시</span>}
+                  {t.ceo_directive_id && <span style={{ fontSize: 12, fontWeight: 700, color: '#7a3b00', background: '#fdf0d5', border: '1px solid #e3b341', borderRadius: 999, padding: '1px 8px', whiteSpace: 'nowrap' }}>대표님 지시</span>}
                 </span>
               </button>
               <p style={{ color: '#555', fontSize: 13, margin: '6px 0 0' }}>
@@ -237,7 +246,7 @@ export default function AiTasksPage() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <StatusBadge status={selected.status} />
             <strong>{selected.task_no} · {selected.title}</strong>
-            {selected.ceo_directive_id && <Link to="/ceo-directives">대표님 지시사항에서 보기</Link>}
+            {selected.ceo_directive_id && <span style={{ fontSize: 12, fontWeight: 700, color: '#7a3b00', background: '#fdf0d5', border: '1px solid #e3b341', borderRadius: 999, padding: '1px 8px', whiteSpace: 'nowrap' }}>대표님 지시</span>}
             <button type="button" onClick={() => setSelected(null)} style={{ marginLeft: 'auto' }}>닫기</button>
           </div>
           <p style={{ color: '#555', fontSize: 13 }}>

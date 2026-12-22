@@ -64,6 +64,7 @@ async function doEnsure(env) {
   )`);
   await run(env, 'CREATE INDEX IF NOT EXISTS idx_ai_task_events_task ON ai_task_events(task_id, created_at)');
   await seedSheetTasks(env);
+  await mergeCeoDirectives(env).catch((e) => console.error('ceo directives merge', e?.message || e));
 }
 
 // 시트 스냅샷 이관. task_no 기준 INSERT OR IGNORE 라 몇 번 실행해도
@@ -93,6 +94,57 @@ async function seedSheetTasks(env) {
         uuid(), byNo.get(t.task_no), t.task_no, 'sheet-import', 'imported',
         '구글 시트 작업표에서 이관', now)));
   }
+}
+
+// 대표님 지시사항(ceo_directives)을 작업 보드에 병합한다(애디-018, 대표 지시
+// "내 지시사항도 작업 보드에 병합시켜"). 원본 ceo_directives 는 삭제·수정하지
+// 않고, ai_tasks 에 ceo_directive_id 로 연결만 한다. 제목에 작업번호가 있고
+// 그 작업이 이미 있으면 연결만 하고, 없으면 대표 지시 작업으로 새로 만든다.
+// 멱등: 이미 연결된 지시는 건너뛴다. R2 를 쓰지 않는다(D1 만 사용).
+const CEO_STATUS = { pending: '대기', in_progress: '진행중', blocked: '막힘', done: '완료' };
+export async function mergeCeoDirectives(env) {
+  const table = await first(env,
+    "SELECT name FROM sqlite_master WHERE type='table' AND name='ceo_directives'");
+  if (!table) return { linked: 0, created: 0 };
+  const directives = await all(env, 'SELECT * FROM ceo_directives ORDER BY created_at ASC');
+  let linked = 0; let created = 0;
+  for (const d of directives) {
+    const existing = await first(env,
+      'SELECT id FROM ai_tasks WHERE ceo_directive_id=?', d.id);
+    if (existing) continue;
+    const now = nowIso();
+    const m = String(d.title ?? '').match(/([가-힣A-Za-z]+-\d{3})/);
+    const byNo = m
+      ? await first(env, 'SELECT * FROM ai_tasks WHERE task_no=?', m[1]) : null;
+    if (byNo && !byNo.ceo_directive_id) {
+      await run(env, 'UPDATE ai_tasks SET ceo_directive_id=?, updated_at=? WHERE id=?',
+        d.id, now, byNo.id);
+      await recordAiTaskEvent(env, byNo, 'ceo-merge', 'imported',
+        '대표님 지시사항과 연결(애디-018 병합)');
+      linked += 1;
+      continue;
+    }
+    if (byNo) continue;
+    const id = uuid();
+    const description = [d.body, d.note].filter(Boolean).join('\n');
+    await run(env,
+      `INSERT OR IGNORE INTO ai_tasks
+         (id,task_no,title,description,owner_login_id,owner_label,status,due_date,
+          result_url,blocked_reason,comment,source,ceo_directive_id,created_by,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id, `대표지시-${String(d.id).slice(0, 6)}`, d.title, description,
+      d.assignee_login_id || '', '', CEO_STATUS[d.status] ?? '대기',
+      d.due_at ? String(d.due_at).slice(0, 10) : null,
+      d.result_url || '', '', '', 'ceo-directive', d.id,
+      d.created_by || 'ceo-merge', d.created_at || now, now);
+    const made = await first(env, 'SELECT * FROM ai_tasks WHERE ceo_directive_id=?', d.id);
+    if (made) {
+      await recordAiTaskEvent(env, made, 'ceo-merge', 'imported',
+        '대표님 지시사항에서 작업 보드로 병합(애디-018)');
+      created += 1;
+    }
+  }
+  return { linked, created };
 }
 
 export async function myLoginId(env, userId) {

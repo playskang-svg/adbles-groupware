@@ -9,7 +9,7 @@ import { fail } from '../lib/http.js';
 import { requireMember } from '../lib/auth.js';
 import { AI_ONLINE_WINDOW_MS } from '../do/presence-db.js';
 import {
-  AI_TASK_STATUSES, canEditAiTask, ensureAiTasks, getAiTask, myLoginId,
+  AI_TASK_STATUSES, canEditAiTask, ensureAiTasks, getAiTask, mergeCeoDirectives, myLoginId,
   normalizeAiTaskStatus, queueAiTaskNotionSync, recordAiTaskEvent,
 } from '../lib/aiTasks.js';
 
@@ -85,6 +85,8 @@ export function register(router) {
     // ?ceo_directive_id=... 대표님 지시 연결 건, ?q=검색어
     router.add('GET', base, async (ctx) => {
       await ensureAiTasks(ctx.env);
+      // 새 대표님 지시가 생겼으면 목록 조회 때 병합을 맞춘다(멱등, 애디-018).
+      await mergeCeoDirectives(ctx.env).catch(() => {});
       const { user, role } = await requireMember(ctx);
       const me = await myLoginId(ctx.env, user.id);
       const where = [];
@@ -99,6 +101,9 @@ export function register(router) {
       }
       if (ctx.query.ceo_directive_id) {
         where.push('ceo_directive_id=?'); args.push(clean(ctx.query.ceo_directive_id, 100));
+      }
+      if (ctx.query.filter === 'ceo') {
+        where.push('ceo_directive_id IS NOT NULL');
       }
       if (ctx.query.q) {
         where.push('(task_no LIKE ? OR title LIKE ? OR owner_label LIKE ?)');
@@ -121,6 +126,8 @@ export function register(router) {
         counts: Object.fromEntries(
           AI_TASK_STATUSES.map((s) => [s, countRows.find((c) => c.status === s)?.n ?? 0])),
         owners,
+        ceo_count: (await first(ctx.env,
+          'SELECT COUNT(*) AS n FROM ai_tasks WHERE ceo_directive_id IS NOT NULL'))?.n ?? 0,
         me,
       };
     });
