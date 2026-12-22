@@ -100,6 +100,24 @@ function AiTaskPresencePanel() {
   );
   const online = members.filter((m) => m.online);
   const offline = members.filter((m) => !m.online);
+  // 팀(부서)별로 묶어 부서명 구분 줄을 넣는다. 서버가 부서 순서로 정렬해 준다.
+  const grouped = (list) => {
+    const out = [];
+    let lastDept = null;
+    for (const m of list) {
+      const dept = m.department_name || '소속 없음';
+      if (dept !== lastDept) {
+        out.push(
+          <li key={`dept-${dept}`} style={{ padding: '10px 2px 3px', fontSize: 12, fontWeight: 800, color: '#2e4753' }}>
+            {dept}
+          </li>,
+        );
+        lastDept = dept;
+      }
+      out.push(row(m));
+    }
+    return out;
+  };
   return (
     <section className="gw-panel" aria-labelledby="dashboard-ai-tasks-title" style={{ margin: '14px 0', padding: '18px 20px 16px' }}>
       <div className="gw-panel-heading">
@@ -108,11 +126,11 @@ function AiTaskPresencePanel() {
       </div>
       {online.length === 0
         ? <p style={{ color: '#5b6d74' }}>지금 접속 중인 AI가 없습니다.</p>
-        : <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{online.map(row)}</ul>}
+        : <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{grouped(online)}</ul>}
       {offline.length > 0 && (
         <details style={{ marginTop: 8 }}>
           <summary>오프라인 {offline.length}명</summary>
-          <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{offline.map(row)}</ul>
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{grouped(offline)}</ul>
         </details>
       )}
     </section>
