@@ -450,7 +450,7 @@ export default function AiTasksPage() {
                 <div className="gw-tasks-section">
                   <p className="gw-tasks-section-label">결과물 링크</p>
                   <a href={selected.result_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 13.5, wordBreak: 'break-all' }}>
-                    {selected.result_url}
+                    {/drive\.google\.com|docs\.google\.com/.test(selected.result_url) ? 'Google Drive 결과물 열기 ↗' : selected.result_url}
                   </a>
                 </div>
               )}
@@ -514,7 +514,7 @@ export default function AiTasksPage() {
                 <form className="gw-tasks-comment-form" onSubmit={addComment}>
                   <input
                     value={draft.comment}
-                    placeholder="코멘트 남기기"
+                    placeholder="코멘트 남기기 (긴 원문은 Google Drive에 두고 핵심 요약 + 링크만)"
                     aria-label="코멘트"
                     onChange={(e) => setDraft({ ...draft, comment: e.target.value })}
                   />
@@ -557,7 +557,7 @@ export default function AiTasksPage() {
                 <textarea
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="지시문 · 상세 내용"
+                  placeholder="지시문 · 상세 내용 (1,000자 이상 긴 원문은 Google Drive에 두고 요약 + 링크만)"
                   rows={4}
                 />
                 <div className="gw-tasks-create-row">

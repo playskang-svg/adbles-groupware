@@ -215,7 +215,7 @@ export function register(router) {
   // 상주 heartbeat: 주기적으로 호출하면 접속자 목록에 계속 보인다.
   router.add('POST', '/api/gw/ai/presence', async (ctx) => {
     const { user } = await requireMember(ctx);
-    await touchPresenceRow(ctx.env, user.id, 'ai-heartbeat', true);
+    await touchPresenceRow(ctx.env, user.id, 'ai-heartbeat'); // 2분 스로틀 적용(애디-024)
     return { online: true, at: nowIso() };
   });
 
