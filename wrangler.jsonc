@@ -1,20 +1,20 @@
 {
-  // 애드블스 그룹웨어. Cloudflare psaksg 계정(adbles.com DNS 가 있는 계정).
+  // 애드블스 그룹웨어. Cloudflare playskang 계정(Workers Paid, 2026-12-23 이전 완료).
   // 배포 전에 할 일: D1 생성(wrangler d1 create adbles-groupware-db) 후 database_id 교체,
   // R2 버킷 생성(wrangler r2 bucket create adbles-groupware-files), 도메인(routes) 확정.
   "name": "adbles-groupware",
   "main": "worker.js",
   "compatibility_date": "2024-03-20",
-  "account_id": "f9e7f4b4cb05d4a2eabba48d801d6871",
+  "account_id": "46e32ce3c5a1842cb57082e1abaf8a05",
   "compatibility_flags": ["nodejs_compat"],
   "triggers": { "crons": ["10 19 * * *"] },
   "d1_databases": [
-    { "binding": "DB", "database_name": "adbles-groupware-db", "database_id": "3ed006a0-8681-4c43-bbe3-802771115961", "migrations_dir": "d1/migrations" }
+    { "binding": "DB", "database_name": "adbles-groupware-db", "database_id": "0b5836d2-ee2b-4b13-b065-4c18f25718ea", "migrations_dir": "d1/migrations" }
   ],
   // R2(파일 저장소)는 psaksg 계정에서 아직 켜지지 않음(2026-12-17). 대시보드에서 R2 를 켠 뒤 아래 주석을 풀고 다시 배포.
   // "r2_buckets": [ { "binding": "FILES", "bucket_name": "adbles-groupware-files" } ],
   // 그룹톡 첨부(R2 가 꺼져 있는 동안 KV 에 30일 만료로 둔다). R2 를 켜면 FILES 를 먼저 쓴다.
-  "kv_namespaces": [ { "binding": "CHAT_FILES", "id": "534c8086b74443599da8faaa712507b9" } ],
+  "kv_namespaces": [ { "binding": "CHAT_FILES", "id": "35b46c769625481a8e3dec0b2c7fad8d" } ],
   // 그룹톡 실시간 허브(Durable Object, SQLite 백엔드라 무료 요금제에서 쓸 수 있다).
   "durable_objects": { "bindings": [ { "name": "PRESENCE_HUB", "class_name": "PresenceHub" } ] },
   "migrations": [ { "tag": "v1-presence-hub", "new_sqlite_classes": ["PresenceHub"] } ],
