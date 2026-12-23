@@ -9072,39 +9072,44 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
 }
 
 /* ── 2026-12-23 상단 헤더·모바일 반응형 최적화 (우측 잘림·가로 넘침 방지) ── */
-.gw-app-shell,
-.gw-workspace {
+body.groupware-root .gw-app-shell,
+body.groupware-root .gw-workspace {
+  width: 100%;
   max-width: 100%;
+  min-width: 0;
   overflow-x: clip;
 }
 
-.gw-topbar {
-  flex-wrap: wrap;
+body.groupware-root .gw-topbar {
+  width: 100%;
+  max-width: 100%;
+  flex-wrap: wrap !important;
   row-gap: 6px;
   column-gap: 10px;
-  max-width: 100%;
   box-sizing: border-box;
 }
 
-.gw-topbar-tools {
-  flex-wrap: wrap;
+body.groupware-root .gw-topbar-tools {
+  flex: 1 1 auto;
+  flex-wrap: wrap !important;
   justify-content: flex-end;
   min-width: 0;
   max-width: 100%;
   margin-left: auto;
 }
 
-.gw-topcomm.gw-topcomm--labeled {
-  flex-wrap: wrap;
+body.groupware-root .gw-topcomm.gw-topcomm--labeled {
+  flex-wrap: wrap !important;
   min-width: 0;
+  max-width: 100%;
 }
 
-.gw-topcomm.gw-topcomm--labeled.is-desk {
+body.groupware-root .gw-topcomm.gw-topcomm--labeled.is-desk {
   margin-left: 0;
 }
 
 @media (max-width: 1720px) {
-  .gw-topbar {
+  body.groupware-root .gw-topbar {
     padding: 8px clamp(12px, 1.8vw, 24px);
     column-gap: 8px;
   }
@@ -9143,18 +9148,19 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
 }
 
 @media (max-width: 760px) {
-  .gw-topbar {
-    flex-wrap: nowrap;
+  body.groupware-root .gw-topbar {
+    flex-wrap: nowrap !important;
     padding: 6px 10px;
     gap: 6px;
   }
-  .gw-topbar-tools {
-    flex-wrap: nowrap;
+  body.groupware-root .gw-topbar-tools {
+    flex: 0 1 auto;
+    flex-wrap: nowrap !important;
     margin-left: auto;
     gap: 5px !important;
   }
-  .gw-topcomm.gw-topcomm--labeled {
-    flex-wrap: nowrap;
+  body.groupware-root .gw-topcomm.gw-topcomm--labeled {
+    flex-wrap: nowrap !important;
   }
   .gw-mnav-comm {
     grid-template-columns: repeat(2, minmax(0, 1fr));
