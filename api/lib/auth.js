@@ -113,7 +113,10 @@ export async function currentUser(ctx) {
         WHERE t.token_hash=? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at>?)`, hash, nowIso());
     if (apiRow) {
       ctx._user = { id: apiRow.id, email: apiRow.email };
-      ctx.execCtx?.waitUntil?.(run(ctx.env, 'UPDATE api_tokens SET last_used_at=? WHERE id=?', nowIso(), apiRow.api_token_id).catch(() => {}));
+      // last_used_at 은 10분 스로틀: 매 요청 쓰기 대신 오래된 경우에만 갱신한다(애디-024).
+      ctx.execCtx?.waitUntil?.(run(ctx.env,
+        'UPDATE api_tokens SET last_used_at=? WHERE id=? AND (last_used_at IS NULL OR last_used_at<?)',
+        nowIso(), apiRow.api_token_id, new Date(Date.now() - 600_000).toISOString()).catch(() => {}));
       // AI 토큰 인증도 접속으로 잡는다(접속자 목록 표시). 쓰기는 2분 스로틀.
       // AI API 경로는 응답 전에 갱신하고, 그 밖의 RPC 경로는 기존처럼 뒤에서 갱신한다.
       if (!(await touchAiApiPresence(ctx, apiRow.id))) {

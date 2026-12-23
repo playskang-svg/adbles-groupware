@@ -1,6 +1,7 @@
-// 사용자 활동 기준 접속·업무 로그 (페이지 이동 + API 쓰기 행동 전체).
-// AI 활동(토큰 로그인·상주 heartbeat·회의실/레터 조회·발송)도 빠짐없이 기록한다.
-// 브라우저 접속 유지용 rpc touch_presence/get_online_profiles 폴링만 중복이라 제외한다.
+// 사용자 활동 기준 접속·업무 로그 (페이지 이동 + API 쓰기 행동).
+// D1 무료 쓰기 한도(일 10만 행) 보호(애디-024): 단순 조회(GET)·AI 폴링·상주
+// heartbeat 는 기록하지 않는다. 접속 표시는 profiles.last_seen_at 이 맡고,
+// 업무 쓰기 행동(발송·등록·상태 변경 등)만 로그에 남긴다.
 import { all, first, run, uuid, nowIso } from '../lib/db.js';
 import { getEffectiveRole, requireUser } from '../lib/auth.js';
 
@@ -133,9 +134,10 @@ export async function recordApiActivity(ctx, parsedBody) {
   try {
     const method = ctx.request.method.toUpperCase();
     const pathname = ctx.url.pathname;
-    // 쓰기 행동 전체 + AI 조회(GET /api/gw/ai/*)까지 기록한다.
-    const isAiRead = method === 'GET' && pathname.startsWith('/api/gw/ai/');
-    if (!isAiRead && !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return;
+    // 쓰기 행동만 기록한다. GET 단순 조회·폴링은 D1 쓰기를 만들지 않는다.
+    if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) return;
+    // 상주 heartbeat 는 접속 표시(last_seen_at)로 충분해 로그를 남기지 않는다.
+    if (pathname === '/api/gw/ai/presence') return;
     if (SKIP_API_PATTERNS.some((re) => re.test(pathname))) return;
     let user = await ctx.user();
     // AI 토큰 로그인은 Bearer 없이 본문 login_id+token 으로 오므로 계정을 찾아 기록한다.
@@ -161,7 +163,7 @@ export async function recordApiActivity(ctx, parsedBody) {
 }
 
 export function register(router) {
-  // 페이지/메뉴 이동 기록: 로그인한 본인 활동 저장 (같은 경로 30초 이내 중복 기록 방지)
+  // 페이지/메뉴 이동 기록: 로그인한 본인 활동 저장 (같은 경로 5분 이내 중복 기록 방지)
   router.add('POST', '/api/gw/activity/view', async (ctx) => {
     const user = await requireUser(ctx);
     const body = await ctx.body();
@@ -172,7 +174,7 @@ export function register(router) {
     const last = await first(ctx.env,
       `SELECT path, created_at FROM user_activity_logs WHERE user_id=? AND kind='page_view' ORDER BY created_at DESC LIMIT 1`,
       user.id);
-    if (last && last.path === path && Date.now() - Date.parse(last.created_at) < 30_000) {
+    if (last && last.path === path && Date.now() - Date.parse(last.created_at) < 300_000) {
       return { ok: true, skipped: true };
     }
     const ip = ctx.request.headers.get('cf-connecting-ip') || ctx.request.headers.get('x-forwarded-for') || '';
