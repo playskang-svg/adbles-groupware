@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import EmployeeProfileDialog from '../../components/profile/EmployeeProfileDialog.jsx';
-import ProfileAvatar from '../../components/profile/ProfileAvatar.jsx';
+import OrgStatusTable from '../../components/OrgStatusTable.jsx';
+import { siteAssignmentOf } from '../../config/siteAssignments.js';
+import { aiTaskService } from '../../services/aiTaskService.js';
 import { getEmployeeDirectory } from '../../services/directoryService.js';
 import { getOrganizationDirectory } from '../../services/organizationService.js';
 
-// 조직도. 왼쪽 부서 트리에서 부서를 고르고, 위 검색칸으로 이름·부서·직급·직책을 걸러 구성원을 본다.
-// 구성원을 누르면 직원 상세 팝업이 뜬다. 직원은 십수 명 규모라 전부 받아 브라우저에서 거른다.
+// 조직도. 왼쪽 부서 트리에서 부서를 고르고, 위 검색칸으로 이름·부서·직급·직책·담당 사이트를 걸러 구성원을 본다.
+// 구성원은 담당업무 / 현재 업무내용 / 비고 / 마지막활동 4열 표로 보여 주고(2026-12-24 대표님 지시),
+// 이름을 누르면 직원 상세 팝업이 뜬다. 현재 업무·접속·마지막활동은 작업 보드 접속 현황에서 가져온다.
+// 직원은 십수 명 규모라 전부 받아 브라우저에서 거른다.
 const UNASSIGNED = '__none__';
 const CEO_TITLE = '대표이사';
 
@@ -38,12 +42,20 @@ export default function OrganizationPage() {
   const [selected, setSelected] = useState(''); // '' = 전체
   const [term, setTerm] = useState('');
   const [picked, setPicked] = useState(null);
+  const [presenceByLogin, setPresenceByLogin] = useState(null); // null = 아직 못 불러옴
 
   useEffect(() => {
     let alive = true;
     Promise.all([getEmployeeDirectory(), getOrganizationDirectory()])
       .then(([rows, org]) => { if (alive) { setPeople(rows); setDepartments(org.departments); } })
       .catch(() => { if (alive) setError('조직도를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.'); });
+    // 접속 현황은 표의 현재 업무내용·비고·마지막활동용이다. 실패해도 조직도는 그대로 보여 준다.
+    aiTaskService.presenceSummary()
+      .then((data) => {
+        if (!alive) return;
+        setPresenceByLogin(new Map((data?.members ?? []).map((m) => [String(m.login_id).toLowerCase(), m])));
+      })
+      .catch(() => { if (alive) setPresenceByLogin(new Map()); });
     return () => { alive = false; };
   }, []);
 
@@ -65,7 +77,9 @@ export default function OrganizationPage() {
       if (selected === UNASSIGNED && p.department_id) return false;
       if (scope && !scope.has(p.department_id)) return false;
       if (!q) return true;
-      return [p.display_name, p.full_name, p.department_name, p.position_name, p.job_title_name, p.role_label, p.login_id, p.manager_name]
+      const assign = siteAssignmentOf(p.login_id);
+      return [p.display_name, p.full_name, p.department_name, p.position_name, p.job_title_name, p.role_label, p.login_id, p.manager_name,
+        assign?.duty, ...(assign?.primary ?? []), ...(assign?.secondary ?? [])]
         .some((v) => String(v ?? '').toLowerCase().includes(q));
     });
   }, [people, selected, term, children]);
@@ -111,7 +125,7 @@ export default function OrganizationPage() {
       <header className="gw-page-header">
         <div>
           <h1 id="org-title">조직도</h1>
-          <p>경영진·AI운영팀·마케팅팀·개발본부 구성원입니다. 이름·역할·소속·상위 보고자를 표시합니다.</p>
+          <p>담당업무(팀·역할·사이트 정/부) · 현재 업무내용 · 비고 · 마지막활동을 표로 표시합니다. 이름을 누르면 상세 정보가 열립니다.</p>
         </div>
       </header>
 
@@ -141,7 +155,7 @@ export default function OrganizationPage() {
           <section className="gw-org-main" aria-label="구성원">
             <label className="gw-org-search">
               <span className="gw-visually-hidden">구성원 검색</span>
-              <input type="search" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="이름·부서·직급·직책으로 검색" />
+              <input type="search" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="이름·부서·직급·직책·담당 사이트로 검색" />
             </label>
             <p className="gw-org-count" role="status">
               {selected && selected !== UNASSIGNED ? `${deptById.get(selected)?.name ?? ''} · ` : ''}{visible.length}명
@@ -149,28 +163,28 @@ export default function OrganizationPage() {
 
             {visible.length === 0 && <p className="gw-empty-state">조건에 맞는 구성원이 없습니다.</p>}
 
-            {groups.map((group) => (
-              <section className="gw-org-group" key={group.id} aria-label={group.name}>
-                <h2>{group.name}<small>{group.members.length}</small></h2>
-                <ul className="gw-org-members">
-                  {group.members.map((p) => (
-                    <li key={p.id}>
-                      <button type="button" className="gw-org-member" onClick={() => setPicked(p)}>
-                        <ProfileAvatar profile={p} size="large" />
-                        <span className="gw-org-member-text">
-                          <strong>{p.display_name}{p.member_type === 'ai' ? ' · AI' : ''}</strong>
-                          <small>{orgLine(p) || '직급·직책 미등록'}</small>
-                          <small>{[p.department_name, p.manager_name && `상위 보고: ${p.manager_name}`].filter(Boolean).join(' · ')}</small>
-                          {(p.mobile_phone || p.extension_number) && (
-                            <small className="gw-org-member-contact">{[p.mobile_phone, p.extension_number && `내선 ${p.extension_number}`].filter(Boolean).join(' · ')}</small>
-                          )}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
+            {visible.length > 0 && (
+              <OrgStatusTable
+                caption="조직도 구성원 현황"
+                onPick={(member) => setPicked(member.person)}
+                members={groups.flatMap((group) => group.members.map((p) => {
+                  const presence = presenceByLogin?.get(String(p.login_id ?? '').toLowerCase());
+                  return {
+                    person: p,
+                    login_id: p.login_id,
+                    display_name: `${p.display_name}${p.member_type === 'ai' ? ' · AI' : ''}`,
+                    email: p.company_email ?? p.email ?? '',
+                    department_name: group.name,
+                    role_label: [orgLine(p), p.manager_name && `상위 보고: ${p.manager_name}`].filter(Boolean).join(' · '),
+                    online: presence ? presence.online : null,
+                    current_task: presence ? presence.current_task : undefined,
+                    counts: presence?.counts,
+                    last_activity_at: presence?.last_activity_at ?? null,
+                    last_seen_at: presence?.last_seen_at ?? null,
+                  };
+                }))}
+              />
+            )}
           </section>
         </div>
       )}

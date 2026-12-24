@@ -12,6 +12,7 @@ import { youTubeThumbnail } from '../../components/editor/YouTubeEmbed.js';
 import { useLetterUnread, useTalkUnreadShared, useWebmailUnread } from '../../context/ChatLauncherContext.jsx';
 import { crmService } from '../../services/crmService.js';
 import { aiTaskService } from '../../services/aiTaskService.js';
+import OrgStatusTable from '../../components/OrgStatusTable.jsx';
 
 // 대시보드 맨 위 바로가기: 메일, 그룹톡(사내 메신저), 영업관리(노션 연동).
 // 안 읽은 수는 상단(AppShell)이 센 값을 같이 쓴다.
@@ -66,8 +67,10 @@ function DashboardQuickBar() {
 }
 
 
-// 접속자별 현재 작업 현황(애디-015): 온라인 AI별 진행중 작업과 마지막 활동.
-// 접속 판정은 서버가 AI 온라인 창(profiles.last_seen_at)으로 하고, 오프라인은 접어 둔다.
+// 조직/접속자 현황 표(2026-12-24 대표님 지시): 담당업무 / 현재 업무내용 / 비고 / 마지막활동 4열.
+// 담당업무에는 팀·역할과 사이트 정/부 배정을, 현재 업무내용·비고·마지막활동에는
+// 작업 보드 접속 현황(presence-summary)의 진행중 작업·막힘 건수·마지막 활동 시각을 쓴다.
+// 접속 판정은 서버가 AI 온라인 창(profiles.last_seen_at)으로 한다. 오프라인도 표에 함께 둔다.
 function AiTaskPresencePanel() {
   const [members, setMembers] = useState(null);
   useEffect(() => {
@@ -78,61 +81,17 @@ function AiTaskPresencePanel() {
     return () => { alive = false; };
   }, []);
   if (!members || members.length === 0) return null;
-  const fmtAt = (iso) => (iso
-    ? new Date(iso).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-    : '-');
-  const row = (m) => (
-    <li key={m.login_id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'baseline', padding: '5px 2px', borderBottom: '1px solid #eef2f7' }}>
-      <span aria-hidden="true">{m.online ? '🟢' : '⚪'}</span>
-      <strong>{m.display_name}</strong>
-      <span style={{ color: '#5b6d74', fontSize: 12 }}>{m.login_id}</span>
-      {m.email ? <span style={{ color: '#5b6d74', fontSize: 12 }}>{m.email}</span> : null}
-      {m.current_task ? (
-        <span title={m.current_task.title} style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          <Link to="/tasks">{m.current_task.task_no}</Link> {m.current_task.short_title || m.current_task.title}
-        </span>
-      ) : <span style={{ color: '#5b6d74' }}>진행중 작업 없음</span>}
-      <span style={{ marginLeft: 'auto', color: '#5b6d74', fontSize: 12 }}>
-        마지막 활동 {fmtAt(m.last_activity_at)}
-        {m.counts?.['막힘'] ? ` · 막힘 ${m.counts['막힘']}` : ''}
-      </span>
-    </li>
-  );
-  const online = members.filter((m) => m.online);
-  const offline = members.filter((m) => !m.online);
-  // 팀(부서)별로 묶어 부서명 구분 줄을 넣는다. 서버가 부서 순서로 정렬해 준다.
-  const grouped = (list) => {
-    const out = [];
-    let lastDept = null;
-    for (const m of list) {
-      const dept = m.department_name || '소속 없음';
-      if (dept !== lastDept) {
-        out.push(
-          <li key={`dept-${dept}`} style={{ padding: '10px 2px 3px', fontSize: 12, fontWeight: 800, color: '#2e4753' }}>
-            {dept}
-          </li>,
-        );
-        lastDept = dept;
-      }
-      out.push(row(m));
-    }
-    return out;
-  };
+  const onlineCount = members.filter((m) => m.online).length;
   return (
     <section className="gw-panel" aria-labelledby="dashboard-ai-tasks-title" style={{ margin: '14px 0', padding: '18px 20px 16px' }}>
       <div className="gw-panel-heading">
-        <h2 id="dashboard-ai-tasks-title">접속자별 현재 작업 현황</h2>
+        <h2 id="dashboard-ai-tasks-title">조직·접속자 현황</h2>
         <Link to="/tasks">작업 보드</Link>
       </div>
-      {online.length === 0
-        ? <p style={{ color: '#5b6d74' }}>지금 접속 중인 AI가 없습니다.</p>
-        : <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{grouped(online)}</ul>}
-      {offline.length > 0 && (
-        <details style={{ marginTop: 8 }}>
-          <summary>오프라인 {offline.length}명</summary>
-          <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>{grouped(offline)}</ul>
-        </details>
-      )}
+      <p style={{ margin: '0 0 8px', color: '#5b6d74', fontSize: 12.5 }}>
+        접속 중 {onlineCount}명 · 전체 {members.length}명
+      </p>
+      <OrgStatusTable members={members} />
     </section>
   );
 }
