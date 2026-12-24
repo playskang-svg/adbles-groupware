@@ -539,6 +539,15 @@ function TopPresence() {
               </li>
             ))}
           </ul>
+          <div className="gw-toppresence-foot">
+            <button
+              type="button"
+              className="gw-toppresence-org"
+              onClick={() => go('/organization')}
+            >
+              전체 조직·접속자 현황 보기 →
+            </button>
+          </div>
         </div>
       )}
     </div>
