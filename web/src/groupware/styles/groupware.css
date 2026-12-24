@@ -8961,6 +8961,12 @@ body.groupware-root .gw-pt-btn { min-height: 32px; padding: 0 12px; font-size: 1
   color: var(--gw-blue-600); font-size: 11px; font-weight: 700; line-height: 1.4; cursor: pointer; white-space: nowrap;
 }
 .gw-toppresence-action:hover { background: #f3fafa; }
+.gw-toppresence-foot { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--gw-border); }
+.gw-toppresence-org {
+  display: block; width: 100%; padding: 7px 10px; border: 1px solid var(--gw-border); border-radius: 10px;
+  background: #f8fbfb; color: var(--gw-navy-950); font-size: 12.5px; font-weight: 700; text-align: center; cursor: pointer;
+}
+.gw-toppresence-org:hover { background: #eef6f6; color: var(--gw-blue-600); }
 @media (max-width: 900px) { .gw-toppresence { display: none; } }
 
 /* ── 사내레터 ──────────────────────────────────────────────────── */
