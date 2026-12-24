@@ -7784,6 +7784,50 @@ body.groupware-root .gw-search-results a:hover { background: #f7fcfb; }
 .gw-org-member-text small { overflow: hidden; color: var(--gw-muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .gw-org-member-contact { color: #4a5470 !important; font-variant-numeric: tabular-nums; }
 
+/* 조직/접속자 현황 표: 이름 + 담당업무·현재 업무내용·비고·마지막활동 */
+.gw-org-table-wrap { border: 1px solid var(--gw-border); border-radius: var(--gw-radius-lg); background: var(--gw-surface); overflow: hidden; }
+.gw-org-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.gw-org-table th {
+  padding: 9px 12px; background: var(--gw-background); color: var(--gw-muted);
+  font-size: 12.5px; font-weight: 700; text-align: left; white-space: nowrap;
+  border-bottom: 1px solid var(--gw-border);
+}
+.gw-org-table td { padding: 10px 12px; vertical-align: top; border-bottom: 1px solid var(--gw-border); word-break: keep-all; overflow-wrap: anywhere; }
+.gw-org-table tbody tr:last-child td { border-bottom: 0; }
+.gw-org-table tbody tr { cursor: pointer; }
+.gw-org-table tbody tr:hover, .gw-org-table tbody tr:focus-visible { background: #fcfefe; outline: none; }
+.gw-org-person { display: flex; align-items: center; gap: 10px; min-width: 130px; }
+.gw-org-person-text { display: grid; gap: 1px; min-width: 0; }
+.gw-org-person-text strong { display: flex; align-items: center; gap: 6px; font-size: 14.5px; white-space: nowrap; }
+.gw-org-person-text small { color: var(--gw-muted); font-size: 12.5px; white-space: nowrap; }
+.gw-org-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #c3cad9; }
+.gw-org-dot.is-online { background: #1f9d63; }
+.gw-org-duty { display: grid; gap: 3px; min-width: 180px; }
+.gw-org-duty-role { font-weight: 600; color: var(--gw-navy-950); }
+.gw-org-duty-sites { color: #4a5470; line-height: 1.45; }
+.gw-org-duty-sites b { color: var(--gw-blue-700); font-weight: 800; }
+.gw-org-duty-sites.is-sub { color: var(--gw-muted); }
+.gw-org-duty-sites.is-sub b { color: var(--gw-muted); }
+.gw-org-tasks { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; min-width: 160px; }
+.gw-org-tasks small { color: var(--gw-blue-700); font-weight: 700; font-variant-numeric: tabular-nums; }
+.gw-org-muted { color: var(--gw-muted); }
+.gw-org-notes { display: grid; gap: 3px; white-space: nowrap; }
+.gw-org-note-blocked { color: #b3261e; font-weight: 700; }
+.gw-org-last { display: grid; gap: 1px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gw-org-last small { color: var(--gw-muted); font-size: 12.5px; }
+
+@media (max-width: 820px) {
+  /* 좁은 화면에서는 표를 사람별 카드로 바꾼다. 가로 스크롤 없이 세로로 쌓는다. */
+  .gw-org-table thead { display: none; }
+  .gw-org-table, .gw-org-table tbody, .gw-org-table tr, .gw-org-table td { display: block; width: 100%; }
+  .gw-org-table tbody tr { padding: 6px 0; border-bottom: 1px solid var(--gw-border); }
+  .gw-org-table tbody tr:last-child { border-bottom: 0; }
+  .gw-org-table td { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; padding: 5px 12px; border-bottom: 0; }
+  .gw-org-table td::before { content: attr(data-label); color: var(--gw-muted); font-size: 12.5px; font-weight: 700; padding-top: 2px; }
+  .gw-org-duty, .gw-org-tasks { min-width: 0; }
+  .gw-org-notes { white-space: normal; }
+}
+
 @media (max-width: 820px) {
   .gw-org-layout { grid-template-columns: 1fr; gap: 14px; }
   /* 좁은 화면에서는 부서 트리를 한 줄로 흐르는 칩 모양으로 줄인다. */
