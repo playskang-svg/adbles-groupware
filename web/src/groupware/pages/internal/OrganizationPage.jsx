@@ -31,6 +31,64 @@ function descendantIds(children, id) {
 // 직급과 직책이 같은 말(대표이사 · 대표이사)이면 한 번만 적는다.
 const orgLine = (p) => p.role_label || [...new Set([p.position_name, p.job_title_name].filter(Boolean))].join(' · ');
 
+// 마지막활동: 상대 시간으로 먼저 보여주고 정확한 시각은 작게 덧붙인다.
+function lastActivity(p) {
+  if (p.is_online) return { main: '지금 접속 중', sub: '' };
+  if (!p.last_seen_at) return { main: '기록 없음', sub: '' };
+  const t = Date.parse(p.last_seen_at);
+  if (Number.isNaN(t)) return { main: '기록 없음', sub: '' };
+  const diffMin = Math.max(0, Math.floor((Date.now() - t) / 60000));
+  const main = diffMin < 1 ? '방금 전'
+    : diffMin < 60 ? `${diffMin}분 전`
+    : diffMin < 60 * 24 ? `${Math.floor(diffMin / 60)}시간 전`
+    : `${Math.floor(diffMin / (60 * 24))}일 전`;
+  const d = new Date(t);
+  const sub = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return { main, sub };
+}
+
+// 담당업무 셀: 팀·직책·역할 한 줄 + 정/부 사이트 목록.
+function DutyCell({ p }) {
+  const main = p.site_main ?? [];
+  const sub = p.site_sub ?? [];
+  return (
+    <div className="gw-org-duty">
+      <span className="gw-org-duty-role">
+        {[orgLine(p).startsWith(p.department_name ?? '') ? null : p.department_name, orgLine(p), p.duty_note]
+          .filter(Boolean).join(' · ') || '미등록'}
+      </span>
+      {main.length > 0 && <span className="gw-org-duty-sites"><b>정</b> {main.join(' · ')}</span>}
+      {sub.length > 0 && <span className="gw-org-duty-sites is-sub"><b>부</b> {sub.join(' · ')}</span>}
+      {main.length === 0 && sub.length === 0 && !p.duty_note && (
+        <span className="gw-org-duty-sites is-sub">사이트 배정 없음</span>
+      )}
+    </div>
+  );
+}
+
+// 현재 업무내용 셀: 작업 보드 진행중 업무(최대 3건 + 나머지 건수).
+function CurrentCell({ p }) {
+  const tasks = p.current_tasks ?? [];
+  if (!tasks.length) return <span className="gw-org-muted">진행 중 업무 없음</span>;
+  const rest = (p.current_task_count ?? tasks.length) - tasks.length;
+  return (
+    <ul className="gw-org-tasks">
+      {tasks.map((t) => <li key={t.task_no}><small>{t.task_no}</small> {t.title}</li>)}
+      {rest > 0 && <li className="gw-org-muted">외 {rest}건 진행 중</li>}
+    </ul>
+  );
+}
+
+// 비고 셀: 막힘 건수, 대기 건수, 오프라인 여부.
+function NoteCell({ p }) {
+  const notes = [];
+  if (p.blocked_count > 0) notes.push(<span key="blocked" className="gw-org-note-blocked">막힘 {p.blocked_count}건</span>);
+  if (p.waiting_count > 0) notes.push(<span key="waiting">대기 {p.waiting_count}건</span>);
+  if (!p.is_online) notes.push(<span key="offline" className="gw-org-muted">오프라인</span>);
+  if (!notes.length) return <span className="gw-org-muted">-</span>;
+  return <span className="gw-org-notes">{notes}</span>;
+}
+
 export default function OrganizationPage() {
   const [people, setPeople] = useState(null);
   const [departments, setDepartments] = useState([]);
@@ -65,7 +123,8 @@ export default function OrganizationPage() {
       if (selected === UNASSIGNED && p.department_id) return false;
       if (scope && !scope.has(p.department_id)) return false;
       if (!q) return true;
-      return [p.display_name, p.full_name, p.department_name, p.position_name, p.job_title_name, p.role_label, p.login_id, p.manager_name]
+      return [p.display_name, p.full_name, p.department_name, p.position_name, p.job_title_name, p.role_label, p.login_id, p.manager_name,
+        p.duty_note, ...(p.site_main ?? []), ...(p.site_sub ?? [])]
         .some((v) => String(v ?? '').toLowerCase().includes(q));
     });
   }, [people, selected, term, children]);
@@ -111,7 +170,7 @@ export default function OrganizationPage() {
       <header className="gw-page-header">
         <div>
           <h1 id="org-title">조직도</h1>
-          <p>경영진·AI운영팀·마케팅팀·개발본부 구성원입니다. 이름·역할·소속·상위 보고자를 표시합니다.</p>
+          <p>담당업무(사이트 정/부 배정 포함)·현재 업무내용·비고·마지막활동을 표로 보여줍니다. 행을 누르면 상세 정보가 열립니다.</p>
         </div>
       </header>
 
@@ -152,23 +211,52 @@ export default function OrganizationPage() {
             {groups.map((group) => (
               <section className="gw-org-group" key={group.id} aria-label={group.name}>
                 <h2>{group.name}<small>{group.members.length}</small></h2>
-                <ul className="gw-org-members">
-                  {group.members.map((p) => (
-                    <li key={p.id}>
-                      <button type="button" className="gw-org-member" onClick={() => setPicked(p)}>
-                        <ProfileAvatar profile={p} size="large" />
-                        <span className="gw-org-member-text">
-                          <strong>{p.display_name}{p.member_type === 'ai' ? ' · AI' : ''}</strong>
-                          <small>{orgLine(p) || '직급·직책 미등록'}</small>
-                          <small>{[p.department_name, p.manager_name && `상위 보고: ${p.manager_name}`].filter(Boolean).join(' · ')}</small>
-                          {(p.mobile_phone || p.extension_number) && (
-                            <small className="gw-org-member-contact">{[p.mobile_phone, p.extension_number && `내선 ${p.extension_number}`].filter(Boolean).join(' · ')}</small>
-                          )}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <div className="gw-org-table-wrap">
+                  <table className="gw-org-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">이름</th>
+                        <th scope="col">담당업무</th>
+                        <th scope="col">현재 업무내용</th>
+                        <th scope="col">비고</th>
+                        <th scope="col">마지막활동</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {group.members.map((p) => {
+                        const last = lastActivity(p);
+                        return (
+                          <tr key={p.id} onClick={() => setPicked(p)} tabIndex={0}
+                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPicked(p); } }}
+                            aria-label={`${p.display_name} 상세 보기`}>
+                            <td data-label="이름">
+                              <span className="gw-org-person">
+                                <ProfileAvatar profile={p} size="large" />
+                                <span className="gw-org-person-text">
+                                  <strong>
+                                    <span className={`gw-org-dot${p.is_online ? ' is-online' : ''}`} aria-hidden="true" />
+                                    {p.display_name}{p.member_type === 'ai' ? ' · AI' : ''}
+                                  </strong>
+                                  <small>{[p.login_id, p.is_online ? '접속 중' : '오프라인'].filter(Boolean).join(' · ')}</small>
+                                  {p.manager_name && <small>상위 보고: {p.manager_name}</small>}
+                                </span>
+                              </span>
+                            </td>
+                            <td data-label="담당업무"><DutyCell p={p} /></td>
+                            <td data-label="현재 업무내용"><CurrentCell p={p} /></td>
+                            <td data-label="비고"><NoteCell p={p} /></td>
+                            <td data-label="마지막활동">
+                              <span className="gw-org-last">
+                                <span>{last.main}</span>
+                                {last.sub && <small>{last.sub}</small>}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </section>
             ))}
           </section>
