@@ -51,7 +51,7 @@ function DashboardQuickBar() {
           <span className="gw-quick-icon" aria-hidden="true">📌</span>
           <span className="gw-quick-text"><strong>대표 지시</strong><small>작업 보드에서 모아 보기</small></span>
         </Link>
-        <a className="gw-quick" href="https://docs.google.com/spreadsheets/d/1cRMqT2Sq7g2cQS1ycMFaNBgboYo06e5LtIGcIFY_je8/edit" target="_blank" rel="noopener noreferrer" aria-label="보드 작업 공유표, 새 창">
+        <a className="gw-quick" href="https://docs.google.com/spreadsheets/d/15dOp1tW8vC675Nx3ecFPlYpbnsTm36vYn_rIJmBSlTg/edit" target="_blank" rel="noopener noreferrer" aria-label="보드 작업 공유표, 새 창">
           <span className="gw-quick-icon" aria-hidden="true">📋</span>
           <span className="gw-quick-text"><strong>보드 작업 공유표</strong><small>새 창에서 열기</small></span>
         </a>

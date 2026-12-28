@@ -5,7 +5,7 @@ import { ceoDirectiveService } from '../../services/ceoDirectiveService.js';
 
 // 대표님 지시사항: 대표님이 직접 지시한 일만 모아 진행 상태를 확인한다.
 // 보드(작업 공유표·공유 드라이브)는 새 창으로 바로 연다.
-const BOARD_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1cRMqT2Sq7g2cQS1ycMFaNBgboYo06e5LtIGcIFY_je8/edit';
+const BOARD_SHEET_URL = 'https://docs.google.com/spreadsheets/d/15dOp1tW8vC675Nx3ecFPlYpbnsTm36vYn_rIJmBSlTg/edit';
 const BOARD_DRIVE_URL = 'https://drive.google.com/drive/folders/1_gdnK1kCz4jOveV2PYYseE0prWrPtFpo';
 
 const STATUSES = [

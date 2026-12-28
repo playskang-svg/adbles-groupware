@@ -8,7 +8,7 @@ export const GROUPWARE_NAVIGATION = [
   { key: 'work-orders', label: '작업지시서', path: '/work-orders' },
   // 애디-018: 대표님 지시사항 메뉴는 작업 보드로 통합했다(/ceo-directives 는 /tasks?filter=ceo 로 이동).
   { key: 'ai-tasks', label: '작업 보드', path: '/tasks' },
-  { key: 'board-sheet', label: '보드 작업 공유표', href: 'https://docs.google.com/spreadsheets/d/1cRMqT2Sq7g2cQS1ycMFaNBgboYo06e5LtIGcIFY_je8/edit', newTab: true },
+  { key: 'board-sheet', label: '보드 작업 공유표', href: 'https://docs.google.com/spreadsheets/d/15dOp1tW8vC675Nx3ecFPlYpbnsTm36vYn_rIJmBSlTg/edit', newTab: true },
   { key: 'board-drive', label: '보드 공유 드라이브', href: 'https://drive.google.com/drive/folders/1_gdnK1kCz4jOveV2PYYseE0prWrPtFpo', newTab: true },
   { key: 'organization', label: '조직도', path: '/organization' },
   { key: 'admin', label: '관리자', path: '/admin', requiredPermission: 'admin.access' },
