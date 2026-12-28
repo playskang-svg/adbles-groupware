@@ -179,7 +179,7 @@ export function register(router) {
         directives: rows.map(present),
         counts: Object.fromEntries(DIRECTIVE_STATUSES.map((s) => [s, counts.find((c) => c.status === s)?.n ?? 0])),
         board: {
-          sheet_url: 'https://docs.google.com/spreadsheets/d/1cRMqT2Sq7g2cQS1ycMFaNBgboYo06e5LtIGcIFY_je8/edit',
+          sheet_url: 'https://docs.google.com/spreadsheets/d/15dOp1tW8vC675Nx3ecFPlYpbnsTm36vYn_rIJmBSlTg/edit',
           drive_url: 'https://drive.google.com/drive/folders/1_gdnK1kCz4jOveV2PYYseE0prWrPtFpo',
         },
       };

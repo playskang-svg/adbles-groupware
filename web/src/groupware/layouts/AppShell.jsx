@@ -96,7 +96,7 @@ export default function AppShell() {
               <span aria-hidden="true">📌</span>
               <span className="gw-tool-label">대표님 지시</span>
             </Link>
-            <a className="gw-site-home-button" href="https://docs.google.com/spreadsheets/d/1cRMqT2Sq7g2cQS1ycMFaNBgboYo06e5LtIGcIFY_je8/edit" target="_blank" rel="noopener noreferrer" title="보드 작업 공유표 (새 창)" aria-label="보드 작업 공유표, 새 창">
+            <a className="gw-site-home-button" href="https://docs.google.com/spreadsheets/d/15dOp1tW8vC675Nx3ecFPlYpbnsTm36vYn_rIJmBSlTg/edit" target="_blank" rel="noopener noreferrer" title="보드 작업 공유표 (새 창)" aria-label="보드 작업 공유표, 새 창">
               <span aria-hidden="true">📋</span>
               <span className="gw-tool-label">보드 작업표</span>
             </a>
